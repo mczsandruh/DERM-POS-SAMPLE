@@ -1,0 +1,217 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isPrimaryOwner() {
+      return request.auth != null
+        && request.auth.token.email == 'dermestetika.pos@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isApprovedOwner() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/owners/$(request.auth.uid))
+        && get(/databases/$(database)/documents/owners/$(request.auth.uid)).data.email
+          == request.auth.token.email;
+    }
+
+    match /owners/{ownerId} {
+      allow get: if isPrimaryOwner() || (request.auth != null && request.auth.uid == ownerId);
+      allow list: if isPrimaryOwner();
+      allow create, update, delete: if isPrimaryOwner();
+    }
+
+    match /ownerRequests/{ownerId} {
+      allow get: if isPrimaryOwner() || (request.auth != null && request.auth.uid == ownerId);
+      allow list: if isPrimaryOwner();
+      allow create: if request.auth != null
+        && request.auth.uid == ownerId
+        && request.auth.token.email_verified == true
+        && request.resource.data.keys().hasAll(['email', 'requestedAt'])
+        && request.resource.data.keys().hasOnly(['email', 'requestedAt'])
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.requestedAt == request.time;
+      allow update, delete: if isPrimaryOwner();
+    }
+
+    match /mail/{mailId} {
+      allow create: if isPrimaryOwner()
+        && request.resource.data.keys().hasAll(['ownerUid', 'to', 'message'])
+        && request.resource.data.keys().hasOnly(['ownerUid', 'to', 'message'])
+        && request.resource.data.ownerUid is string
+        && request.resource.data.to is string
+        && request.resource.data.message is map
+        && request.resource.data.message.keys().hasAll(['subject', 'text'])
+        && request.resource.data.message.keys().hasOnly(['subject', 'text'])
+        && existsAfter(/databases/$(database)/documents/owners/$(request.resource.data.ownerUid))
+        && getAfter(/databases/$(database)/documents/owners/$(request.resource.data.ownerUid)).data.email
+          == request.resource.data.to;
+    }
+
+    match /sales/{saleId} {
+      allow get, list: if isPrimaryOwner()
+        || (isApprovedOwner() && resource.data.ownerUid == request.auth.uid);
+      allow create: if (isPrimaryOwner() || isApprovedOwner())
+        && request.resource.data.keys().hasAll([
+          'ownerUid', 'ownerEmail', 'timestamp', 'date', 'time', 'customer',
+          'phone', 'staff', 'notes', 'payment', 'subtotal', 'discount', 'total',
+          'tendered', 'change', 'items', 'receiptNo'
+        ])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerEmail == request.auth.token.email
+        && request.resource.data.timestamp is string
+        && request.resource.data.date is string
+        && request.resource.data.time is string
+        && request.resource.data.customer is string
+        && request.resource.data.phone is string
+        && request.resource.data.staff is string
+        && request.resource.data.notes is string
+        && request.resource.data.payment is string
+        && (!('patientId' in request.resource.data)
+          || request.resource.data.patientId == ''
+          || (request.resource.data.patientId is string
+            && exists(/databases/$(database)/documents/patientProfiles/$(request.resource.data.patientId))
+          && (!('archived' in get(/databases/$(database)/documents/patientProfiles/$(request.resource.data.patientId)).data)
+            || get(/databases/$(database)/documents/patientProfiles/$(request.resource.data.patientId)).data.archived != true)))
+        && request.resource.data.subtotal is number
+        && request.resource.data.subtotal >= 0
+        && request.resource.data.discount is number
+        && request.resource.data.discount >= 0
+        && request.resource.data.total is number
+        && request.resource.data.total >= 0
+        && request.resource.data.tendered is number
+        && request.resource.data.tendered >= 0
+        && request.resource.data.change is number
+        && request.resource.data.change >= 0
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.receiptNo is string;
+      allow update, delete: if isPrimaryOwner();
+    }
+
+    match /patientProfiles/{profileId} {
+      allow get, list: if isPrimaryOwner() || isApprovedOwner();
+      allow create: if (isPrimaryOwner() || isApprovedOwner())
+        && request.resource.data.keys().hasAll([
+          'ownerUid', 'name', 'phone', 'normalizedPhone', 'notes', 'archived',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'ownerUid', 'name', 'phone', 'normalizedPhone', 'notes', 'archived',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 40
+        && request.resource.data.normalizedPhone is string
+        && request.resource.data.normalizedPhone.size() <= 20
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 1000
+        && request.resource.data.archived == false
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow update: if (isPrimaryOwner() || isApprovedOwner())
+        && request.resource.data.keys().hasAll([
+          'ownerUid', 'name', 'phone', 'normalizedPhone', 'notes', 'archived',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'ownerUid', 'name', 'phone', 'normalizedPhone', 'notes', 'archived',
+          'createdAt', 'updatedAt', 'createdBy', 'updatedBy'
+        ])
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.createdBy is string
+        && (!('createdBy' in resource.data)
+          || request.resource.data.createdBy == resource.data.createdBy)
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.phone is string
+        && request.resource.data.phone.size() <= 40
+        && request.resource.data.normalizedPhone is string
+        && request.resource.data.normalizedPhone.size() <= 20
+        && request.resource.data.notes is string
+        && request.resource.data.notes.size() <= 1000
+        && request.resource.data.archived is bool
+        && request.resource.data.updatedAt == request.time
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if false;
+    }
+
+    match /inventoryItems/{itemId} {
+      allow get, list: if (isPrimaryOwner() || isApprovedOwner())
+        && resource.data.ownerUid == request.auth.uid;
+      allow create: if (isPrimaryOwner() || isApprovedOwner())
+        && request.resource.data.keys().hasAll([
+          'ownerUid', 'name', 'unit', 'quantity', 'lowStockAt', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'ownerUid', 'name', 'unit', 'quantity', 'lowStockAt', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.unit is string
+        && request.resource.data.unit.size() > 0
+        && request.resource.data.unit.size() <= 24
+        && request.resource.data.quantity is int
+        && request.resource.data.quantity >= 0
+        && request.resource.data.lowStockAt is int
+        && request.resource.data.lowStockAt >= 0
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if (isPrimaryOwner() || isApprovedOwner())
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasAll([
+          'ownerUid', 'name', 'unit', 'quantity', 'lowStockAt', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.keys().hasOnly([
+          'ownerUid', 'name', 'unit', 'quantity', 'lowStockAt', 'createdAt', 'updatedAt'
+        ])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.name is string
+        && request.resource.data.name.size() > 0
+        && request.resource.data.name.size() <= 120
+        && request.resource.data.unit is string
+        && request.resource.data.unit.size() > 0
+        && request.resource.data.unit.size() <= 24
+        && request.resource.data.quantity is int
+        && request.resource.data.quantity >= 0
+        && request.resource.data.lowStockAt is int
+        && request.resource.data.lowStockAt >= 0
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if (isPrimaryOwner() || isApprovedOwner())
+        && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /appData/{documentId} {
+      allow get: if isPrimaryOwner()
+        || (isApprovedOwner() && (documentId == 'catalog' || documentId == 'receiptCounter'));
+      allow list: if isPrimaryOwner();
+      allow create, update: if (documentId == 'catalog'
+          && (isPrimaryOwner() || isApprovedOwner())
+          && request.resource.data.services is list)
+        || (documentId == 'receiptCounter'
+          && (isPrimaryOwner() || isApprovedOwner())
+          && request.resource.data.keys().hasAll(['lastNumber', 'lastReceiptNo', 'updatedAt'])
+          && request.resource.data.lastNumber is int
+          && request.resource.data.lastNumber > 0
+          && request.resource.data.lastReceiptNo is string
+          && request.resource.data.updatedAt == request.time
+          && (
+            !exists(/databases/$(database)/documents/appData/receiptCounter)
+            || request.resource.data.lastNumber > resource.data.lastNumber
+          ));
+      allow delete: if documentId == 'catalog' && isPrimaryOwner();
+    }
+  }
+}

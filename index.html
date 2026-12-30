@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F0F8FF">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <title>Derm Estetika POS</title>
+  <link rel="stylesheet" href="./derm-estetika-pos.css?v=21">
+  <script type="module" src="./app.js?v=35"></script>
+</head>
+<body>
+  <section class="auth-screen" id="auth-screen">
+    <form class="auth-card" id="auth-form">
+      <h1>Derm Estetika</h1>
+      <p class="sub">Sign in with the main owner or an approved co-owner account. New owner accounts need approval from the main owner.</p>
+      <label for="owner-email">Owner email</label>
+      <input id="owner-email" type="email" autocomplete="username" required>
+      <label for="owner-password">Password</label>
+      <input id="owner-password" type="password" autocomplete="current-password" required>
+      <button class="btn p" type="submit">Sign in</button>
+      <button class="btn" id="create-owner-account" type="button">Create owner account</button>
+      <button class="auth-link" id="reset-owner-password" type="button">Forgot password?</button>
+      <p class="auth-message" id="auth-message" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+  <div id="pos-root" hidden>
+  <div class="app">
+    <main class="menu">
+      <header>
+        <div class="brand-lockup">
+          <div class="ttl">
+            <h1>Derm Estetika</h1>
+            <small>Face and Body Center</small>
+          </div>
+        </div>
+        <nav class="nav" aria-label="Sales actions">
+          <span class="sp"></span>
+          <button class="navbtn" id="today-button" type="button">History</button>
+          <button class="navbtn" id="patients-button" type="button">Patients</button>
+          <button class="navbtn" id="inventory-button" type="button">Inventory</button>
+          <button class="navbtn" id="export-all-button" type="button">Export CSV</button>
+          <button class="navbtn" id="manage-services-button" type="button">Manage</button>
+          <button class="navbtn" id="lock-button" type="button">Lock</button>
+        </nav>
+      </header>
+
+      <div class="search">
+        <input id="service-search" type="search" placeholder="Search services" autocomplete="off" aria-label="Search services">
+      </div>
+
+      <nav class="tabs" id="category-tabs" aria-label="Service categories" role="tablist"></nav>
+
+      <section class="grid" id="service-grid" aria-label="Services"></section>
+    </main>
+
+    <aside class="cart" id="cart-panel" aria-label="Current sale">
+      <button class="closecart" id="close-cart-button" type="button">‹ Back to services</button>
+      <h2>
+        <span>Current sale</span>
+        <button class="clear" id="reset-sale-button" type="button">Reset current sale</button>
+      </h2>
+
+      <div class="group">
+        <div class="fields">
+          <label class="full sale-patient-field" for="sale-patient">
+            <span>Patient profile (optional)</span>
+            <select id="sale-patient" aria-label="Link sale to patient profile">
+              <option value="">Walk-in / no linked profile</option>
+            </select>
+          </label>
+          <input class="full" id="customer-name" type="text" placeholder="Customer name" aria-label="Customer name" autocomplete="name">
+          <label class="date-field full" for="sale-date">
+            <span>Sale date</span>
+            <input id="sale-date" type="date">
+          </label>
+          <input id="staff-name" type="text" placeholder="Staff / therapist" aria-label="Staff or therapist" autocomplete="off">
+          <input id="customer-phone" type="tel" placeholder="Phone" aria-label="Customer phone" autocomplete="tel">
+          <input class="full" id="sale-notes" type="text" placeholder="Notes" aria-label="Sale notes" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="lines" id="cart-lines" aria-live="polite"></div>
+
+      <div class="totals">
+        <div class="row"><span>Subtotal</span><strong id="subtotal-value">₱0</strong></div>
+        <div class="disc">
+          <select id="discount-mode" aria-label="Discount type">
+            <option value="amount">₱ off</option>
+            <option value="percent">% off</option>
+          </select>
+          <input id="discount-value" type="number" min="0" step="0.01" placeholder="Discount" aria-label="Discount value">
+        </div>
+        <div class="row"><span>Discount</span><strong id="discount-total">−₱0</strong></div>
+        <div class="row big"><span>Total</span><strong id="total-value">₱0</strong></div>
+
+        <div class="pay" role="group" aria-label="Payment method">
+          <button type="button" data-payment="Cash" aria-pressed="true">Cash</button>
+          <button type="button" data-payment="GCash" aria-pressed="false">GCash</button>
+          <button type="button" data-payment="BPI" aria-pressed="false">BPI</button>
+          <button type="button" data-payment="BDO" aria-pressed="false">BDO</button>
+          <button type="button" data-payment="RCBC" aria-pressed="false">RCBC</button>
+        </div>
+
+        <div class="cashrow on" id="cash-row">
+          <input id="cash-received" type="number" min="0" step="0.01" placeholder="Cash received" aria-label="Cash received">
+          <div class="row"><span>Change</span><strong id="change-value">₱0</strong></div>
+        </div>
+      </div>
+
+      <button class="go" id="complete-sale-button" type="button">Complete sale</button>
+    </aside>
+  </div>
+
+  <button class="mcart" id="open-cart-button" type="button">
+    <span>Current sale</span>
+    <span><span id="mobile-item-count">0 items</span> · <span id="mobile-total">₱0</span></span>
+  </button>
+
+  <dialog id="service-dialog" aria-labelledby="service-dialog-title">
+    <div class="mb">
+      <h3 id="service-dialog-title"></h3>
+      <p class="sub" id="service-dialog-description"></p>
+      <div id="service-choice-groups"></div>
+      <div class="mf">
+        <button class="btn" id="cancel-service-button" type="button">Cancel</button>
+        <button class="btn p" id="add-service-button" type="button">Add to sale</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="history-dialog" aria-labelledby="history-dialog-title">
+    <div class="mb">
+      <h3 id="history-dialog-title">Sales history</h3>
+      <p class="sub">Completed transactions are saved to your owner account.</p>
+      <div class="history-filter">
+        <label for="history-period">View by</label>
+        <select id="history-period">
+          <option value="day">Daily</option>
+          <option value="month">Monthly</option>
+          <option value="year">Annually</option>
+        </select>
+        <input id="history-date-filter" type="date" aria-label="Select history date">
+      </div>
+      <p class="sub" id="history-date"></p>
+      <div id="history-body"></div>
+      <div class="mf">
+        <button class="btn" id="export-today-button" type="button">Export selected CSV</button>
+        <button class="btn d" id="reset-sales-button" type="button" hidden>Reset all sales</button>
+        <button class="btn p" data-close-dialog="history-dialog" type="button">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="reset-sales-dialog" aria-labelledby="reset-sales-dialog-title">
+    <div class="mb">
+      <h3 id="reset-sales-dialog-title">Reset all sales transactions?</h3>
+      <p class="sub">This permanently deletes every completed sales transaction for all owners. Export any CSV reports first. This cannot be undone.</p>
+      <label for="reset-sales-confirmation">Type RESET to confirm</label>
+      <input id="reset-sales-confirmation" type="text" autocomplete="off" spellcheck="false">
+      <div class="mf">
+        <button class="btn" data-close-dialog="reset-sales-dialog" type="button">Cancel</button>
+        <button class="btn d" id="confirm-reset-sales-button" type="button" disabled>Reset all sales</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="receipt-dialog" aria-labelledby="receipt-dialog-title">
+    <div class="mb">
+      <h3 id="receipt-dialog-title">Sale complete</h3>
+      <p class="sub">Receipt saved to your owner account.</p>
+      <pre id="receipt-preview"></pre>
+      <div class="mf">
+        <button class="btn" id="print-receipt-button" type="button">Print receipt</button>
+        <button class="btn p" data-close-dialog="receipt-dialog" type="button">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="approval-dialog" aria-labelledby="approval-dialog-title">
+    <div class="mb">
+      <h3 id="approval-dialog-title">You've been approved!</h3>
+      <p class="sub">Your owner account is approved. You're now signed in and can start using the POS.</p>
+      <div class="mf">
+        <button class="btn p" data-close-dialog="approval-dialog" type="button">Continue</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="reset-sale-dialog" aria-labelledby="reset-sale-dialog-title">
+    <div class="mb">
+      <h3 id="reset-sale-dialog-title">Reset current sale?</h3>
+      <p class="sub">This clears the current sale details and items. Completed sales stay saved.</p>
+      <div class="mf">
+        <button class="btn" data-close-dialog="reset-sale-dialog" type="button">Cancel</button>
+        <button class="btn d" id="confirm-reset-sale-button" type="button">Reset sale</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="catalog-dialog" aria-labelledby="catalog-dialog-title">
+    <div class="mb">
+      <h3 id="catalog-dialog-title">Manage services</h3>
+      <p class="sub" id="catalog-dialog-description">Add, edit or delete services. Changes are shared with all approved owners.</p>
+      <button class="btn" id="manage-owner-access-button" type="button" hidden>Manage owner access</button>
+      <section class="category-manager" id="category-manager" aria-labelledby="category-manager-title">
+        <div class="category-manager-heading">
+          <h4 id="category-manager-title">Categories</h4>
+          <button class="btn catalog-edit" id="add-category-button" type="button">Add category</button>
+        </div>
+        <div class="catalog-service-list" id="category-list"></div>
+      </section>
+      <button class="btn p catalog-add" id="new-service-button" type="button">Add service</button>
+      <div id="catalog-service-list"></div>
+      <form id="catalog-service-form" hidden>
+        <label class="catalog-field">Service name
+          <input id="catalog-name" type="text" required maxlength="100">
+        </label>
+        <label class="catalog-field">Category
+          <select id="catalog-category" required></select>
+        </label>
+        <label class="catalog-field">Price (₱)
+          <input id="catalog-price" type="number" min="0" step="0.01" required>
+        </label>
+        <label class="catalog-field">Original price (optional)
+          <input id="catalog-old-price" type="number" min="0" step="0.01">
+        </label>
+        <label class="catalog-field">Description
+          <textarea id="catalog-description" rows="2" maxlength="5000"></textarea>
+        </label>
+        <label class="catalog-field">Options label (e.g. Choose 1 area)
+          <input id="catalog-option-label" type="text" maxlength="80">
+        </label>
+        <label class="catalog-field">Options (one per line)
+          <textarea id="catalog-options" rows="3" placeholder="Face&#10;Arms&#10;Legs"></textarea>
+        </label>
+        <label class="catalog-check">
+          <input id="catalog-option-required" type="checkbox">
+          Require customers to select an option
+        </label>
+        <label class="catalog-field">Add-ons (one per line: name | price)
+          <textarea id="catalog-addons" rows="3" placeholder="Upgrade | 500&#10;Extra session | 1200"></textarea>
+        </label>
+        <div class="mf">
+          <button class="btn" id="cancel-catalog-edit-button" type="button">Cancel</button>
+          <button class="btn p" type="submit">Save service</button>
+        </div>
+      </form>
+      <div class="mf catalog-done">
+        <button class="btn p" data-close-dialog="catalog-dialog" type="button">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="owner-access-dialog" aria-labelledby="owner-access-title">
+    <div class="mb">
+      <h3 id="owner-access-title">Manage owner access</h3>
+      <p class="sub">Approve verified accounts to grant access, or revoke access from an approved co-owner.</p>
+      <h4>Pending requests</h4>
+      <div class="catalog-service-list" id="owner-request-list" aria-live="polite"></div>
+      <h4>Approved co-owners</h4>
+      <div class="catalog-service-list" id="approved-owner-list" aria-live="polite"></div>
+      <div class="mf">
+        <button class="btn p" data-close-dialog="owner-access-dialog" type="button">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <section id="patients-page" class="patients-page" hidden aria-labelledby="patients-title">
+    <header class="patients-header">
+      <div>
+        <h1 id="patients-title">Patients</h1>
+        <p class="sub">Clinic-wide patient profiles and linked sales. Keep notes general; do not add medical details.</p>
+      </div>
+      <div class="patients-header-actions">
+        <button class="btn" id="patient-register-button" type="button">Back to register</button>
+        <button class="btn" id="patient-export-button" type="button">Export CSV</button>
+        <button class="btn p" id="patients-new-button" type="button">Add patient</button>
+      </div>
+    </header>
+    <div class="patient-filters">
+      <label for="patient-search">Search
+        <input id="patient-search" type="search" placeholder="Name or phone" autocomplete="off">
+      </label>
+      <label for="patient-branch-filter">Branch
+        <select id="patient-branch-filter"><option value="">All branches</option></select>
+      </label>
+      <label for="patient-recent-filter">Recent visit
+        <select id="patient-recent-filter">
+          <option value="any">Any</option>
+          <option value="recent">Within 90 days</option>
+          <option value="not-recent">Over 90 days / none</option>
+        </select>
+      </label>
+      <label for="patient-status-filter">Status
+        <select id="patient-status-filter">
+          <option value="active">Active</option>
+          <option value="archived">Archived</option>
+          <option value="all">All</option>
+        </select>
+      </label>
+    </div>
+    <div class="patients-workspace">
+      <section class="patient-list-panel" aria-label="Patient list">
+        <p class="sub" id="patient-result-count">0 patients</p>
+        <div id="patient-table-container" class="patient-table-container" aria-live="polite"></div>
+      </section>
+      <aside class="patient-detail-panel" aria-label="Patient details">
+        <button class="btn patient-back-button" id="patient-back-button" type="button">Back to list</button>
+        <p class="empty" id="patient-detail-empty">Select a patient to view their profile.</p>
+        <div id="patient-detail-content" hidden>
+          <div class="patient-detail-heading">
+            <div><h2 id="patient-detail-name"></h2><span id="patient-detail-status" class="patient-status"></span></div>
+            <div id="patient-detail-actions" class="patients-header-actions"></div>
+          </div>
+          <div class="patient-summary">
+            <div><span>Visits</span><strong id="patient-detail-visits">0</strong></div>
+            <div><span>Last visit</span><strong id="patient-detail-last-visit">No visits</strong></div>
+            <div><span>Lifetime spend</span><strong id="patient-detail-spend">₱0</strong></div>
+          </div>
+          <div id="patient-detail-contact" class="patient-detail-contact"></div>
+          <section class="patient-notes"><h3>Notes</h3><p id="patient-detail-notes"></p></section>
+          <section id="patient-detail-sales" class="patient-detail-sales"></section>
+        </div>
+        <form id="patient-edit-form" class="patient-edit-form" hidden>
+          <h2 id="patient-edit-title">Patient profile</h2>
+          <label for="patient-edit-name">Name
+            <input id="patient-edit-name" type="text" maxlength="120" required>
+          </label>
+          <label for="patient-edit-phone">Phone
+            <input id="patient-edit-phone" type="tel" maxlength="40" autocomplete="tel">
+          </label>
+          <p class="patient-duplicate-warning" id="patient-duplicate-warning" hidden></p>
+          <label for="patient-edit-notes">General notes
+            <textarea id="patient-edit-notes" rows="4" maxlength="1000"></textarea>
+          </label>
+          <div class="mf">
+            <button class="btn" id="patient-cancel-edit" type="button">Cancel</button>
+            <button class="btn p" type="submit">Save patient</button>
+          </div>
+        </form>
+      </aside>
+    </div>
+  </section>
+
+  <section id="inventory-preview-page" class="inventory-preview-page" hidden aria-labelledby="inventory-preview-title">
+    <header class="inventory-preview-header">
+      <div>
+        <h1 id="inventory-preview-title">Inventory dashboard</h1>
+        <p class="sub">Sample layout inspired by your reference</p>
+      </div>
+      <div class="patients-header-actions">
+        <button class="btn p" id="inventory-preview-back-button" type="button">Back to sign in</button>
+      </div>
+    </header>
+    <p class="patient-preview-banner" id="inventory-preview-banner">Fictional sample data · local preview only · nothing is saved.</p>
+    <div class="inventory-preview-layout">
+      <aside class="inventory-preview-sidebar" aria-label="Sample inventory menu">
+        <strong>MENU</strong>
+        <button class="active" type="button" disabled>Dashboard</button>
+        <button type="button" disabled>Products</button>
+        <button type="button" disabled>Purchase orders</button>
+        <button type="button" disabled>Warehouses</button>
+        <button type="button" disabled>Stock transfers</button>
+        <strong>GENERAL</strong>
+        <button type="button" disabled>Reports</button>
+        <button type="button" disabled>Settings</button>
+      </aside>
+      <main class="inventory-preview-main">
+        <div class="inventory-preview-topline">
+          <h2>Overview</h2>
+          <span>Example data · read-only</span>
+        </div>
+        <div class="inventory-preview-metrics">
+          <article class="inventory-preview-card accent">
+            <span>Total products</span><strong>126</strong><small>Across sample stock items</small>
+          </article>
+          <article class="inventory-preview-card">
+            <span>Warehouses</span><strong>4</strong><small>Example locations</small>
+          </article>
+          <article class="inventory-preview-card">
+            <span>Inventory value</span><strong>₱284,500</strong><small>Illustrative only</small>
+          </article>
+          <article class="inventory-preview-card warning">
+            <span>Low stock</span><strong>12</strong><small>Items at or below threshold</small>
+          </article>
+        </div>
+        <div class="inventory-preview-grid">
+          <section class="inventory-preview-panel category-panel">
+            <div class="inventory-preview-panel-heading"><div><h3>Inventory by category</h3><p>Sample product distribution</p></div></div>
+            <div class="inventory-preview-categories">
+              <div class="inventory-donut" aria-label="Category breakdown chart"><span><strong>126</strong><small>Items</small></span></div>
+              <ul>
+                <li><span>Skin care</span><strong>35%</strong></li>
+                <li><span>Consumables</span><strong>25%</strong></li>
+                <li><span>Equipment</span><strong>18%</strong></li>
+                <li><span>Aftercare</span><strong>12%</strong></li>
+                <li><span>Other</span><strong>10%</strong></li>
+              </ul>
+            </div>
+          </section>
+          <section class="inventory-preview-panel warehouse-panel">
+            <div class="inventory-preview-panel-heading"><div><h3>Warehouse performance</h3><p>Sample stock value by location</p></div><button type="button" disabled>Last 30 days</button></div>
+            <div class="inventory-bars" aria-label="Sample warehouse value chart">
+              <div><span style="height:76%"></span><small>North</small></div>
+              <div><span style="height:52%"></span><small>East</small></div>
+              <div><span style="height:88%"></span><small>West</small></div>
+              <div><span style="height:64%"></span><small>South</small></div>
+            </div>
+          </section>
+          <section class="inventory-preview-panel stock-panel">
+            <div class="inventory-preview-panel-heading"><div><h3>Stock status</h3><p>Sample stock health</p></div></div>
+            <div class="stock-meter"><div><span>In stock</span><strong>114 items</strong></div><i><b style="width:90%"></b></i></div>
+            <div class="stock-meter low"><div><span>Low stock</span><strong>12 items</strong></div><i><b style="width:10%"></b></i></div>
+            <p class="inventory-health">Sample inventory health <strong>90%</strong></p>
+          </section>
+          <section class="inventory-preview-panel activity-panel">
+            <div class="inventory-preview-panel-heading"><div><h3>Recent activity</h3><p>Example entries only</p></div></div>
+            <ol class="inventory-activity">
+              <li><strong>Stock received</strong><span>+24 units · Facial cleanser</span><small>Today · 9:40 AM</small></li>
+              <li><strong>Stock updated</strong><span>Corrected quantity · Cotton pads</span><small>Yesterday · 3:15 PM</small></li>
+              <li><strong>Low-stock alert</strong><span>Disposable gloves · 4 boxes left</span><small>Yesterday · 11:05 AM</small></li>
+              <li><strong>Sample transfer</strong><span>North → East location</span><small>Dec 26 · 2:20 PM</small></li>
+            </ol>
+          </section>
+        </div>
+      </main>
+    </div>
+  </section>
+
+  <dialog id="inventory-dialog" aria-labelledby="inventory-title">
+    <div class="mb">
+      <h3 id="inventory-title">Inventory</h3>
+      <p class="sub">Track stock quantities and low-stock levels for this owner account. Update quantities manually.</p>
+      <button class="btn p catalog-add" id="new-inventory-button" type="button">Add inventory item</button>
+      <form id="inventory-form" hidden>
+        <label class="catalog-field" for="inventory-name">Item name
+          <input id="inventory-name" type="text" maxlength="120" required>
+        </label>
+        <label class="catalog-field" for="inventory-unit">Unit (e.g. pcs, mL, box)
+          <input id="inventory-unit" type="text" maxlength="24" required>
+        </label>
+        <label class="catalog-field" for="inventory-quantity">Quantity in stock
+          <input id="inventory-quantity" type="number" min="0" step="1" required>
+        </label>
+        <label class="catalog-field" for="inventory-low-stock">Low-stock warning at
+          <input id="inventory-low-stock" type="number" min="0" step="1" required>
+        </label>
+        <div class="mf">
+          <button class="btn" id="cancel-inventory-edit-button" type="button">Cancel</button>
+          <button class="btn p" type="submit">Save item</button>
+        </div>
+      </form>
+      <div id="inventory-list" class="catalog-service-list" aria-live="polite"></div>
+      <div class="mf">
+        <button class="btn p" data-close-dialog="inventory-dialog" type="button">Done</button>
+      </div>
+    </div>
+  </dialog>
+
+  <section id="receipt" aria-hidden="true"><pre id="print-receipt"></pre></section>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+</body>
+</html>
+
