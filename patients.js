@@ -15,7 +15,6 @@ const $ = (selector) => document.querySelector(selector);
 export function createPatientsFeature({
   db,
   auth,
-  formatMoney,
   localDateString,
   isPrimaryOwner,
   firebaseErrorMessage,
@@ -70,7 +69,6 @@ export function createPatientsFeature({
           branches: new Set(),
           visits: 0,
           lastVisit: "",
-          lifetimeSpend: 0,
           sales: []
         });
       }
@@ -79,7 +77,6 @@ export function createPatientsFeature({
       summary.sales.push(sale);
       if (sale.status === "void") return;
       summary.visits += 1;
-      summary.lifetimeSpend += Number(sale.total) || 0;
       const date = saleDate(sale);
       if (date > summary.lastVisit) summary.lastVisit = date;
     });
@@ -159,7 +156,6 @@ export function createPatientsFeature({
       branches: new Set(),
       visits: 0,
       lastVisit: "",
-      lifetimeSpend: 0,
       sales: []
     };
   }
@@ -213,8 +209,8 @@ export function createPatientsFeature({
       result = left.phone.localeCompare(right.phone);
     } else if (sortColumn === "lastVisit") {
       result = leftSummary.lastVisit.localeCompare(rightSummary.lastVisit);
-    } else if (sortColumn === "lifetimeSpend") {
-      result = leftSummary.lifetimeSpend - rightSummary.lifetimeSpend;
+    } else if (sortColumn === "visits") {
+      result = leftSummary.visits - rightSummary.visits;
     } else {
       result = left.name.localeCompare(right.name);
     }
@@ -244,7 +240,7 @@ export function createPatientsFeature({
       ["name", "Name"],
       ["phone", "Phone"],
       ["lastVisit", "Last visit"],
-      ["lifetimeSpend", "Total spent"]
+      ["visits", "Visits"]
     ].forEach(([key, label]) => {
       const cell = document.createElement("th");
       const button = document.createElement("button");
@@ -254,7 +250,7 @@ export function createPatientsFeature({
         if (sortColumn === key) sortDirection *= -1;
         else {
           sortColumn = key;
-          sortDirection = key === "lastVisit" || key === "lifetimeSpend" ? -1 : 1;
+          sortDirection = key === "lastVisit" || key === "visits" ? -1 : 1;
         }
         renderPatientList();
       });
@@ -278,10 +274,9 @@ export function createPatientsFeature({
       phoneCell.textContent = profile.phone || "—";
       const visitCell = document.createElement("td");
       visitCell.textContent = formatDate(summary.lastVisit);
-      const spendCell = document.createElement("td");
-      spendCell.className = "r";
-      spendCell.textContent = formatMoney(summary.lifetimeSpend);
-      row.append(nameCell, phoneCell, visitCell, spendCell);
+      const visitsCell = document.createElement("td");
+      visitsCell.textContent = String(summary.visits);
+      row.append(nameCell, phoneCell, visitCell, visitsCell);
       body.append(row);
     });
     table.append(head, body);
@@ -332,7 +327,6 @@ export function createPatientsFeature({
     const summary = patientSummary(profile);
     $("#patient-detail-visits").textContent = String(summary.visits);
     $("#patient-detail-last-visit").textContent = formatDate(summary.lastVisit);
-    $("#patient-detail-spend").textContent = formatMoney(summary.lifetimeSpend);
     $("#patient-detail-actions").replaceChildren();
 
     const edit = document.createElement("button");
@@ -370,12 +364,12 @@ export function createPatientsFeature({
     const list = $("#patient-detail-sales");
     list.replaceChildren();
     const heading = document.createElement("h3");
-    heading.textContent = "Linked sales";
+    heading.textContent = "Treatment history";
     list.append(heading);
     if (!sales.length) {
       const empty = document.createElement("p");
       empty.className = "sub";
-      empty.textContent = "No sales linked to this profile yet.";
+      empty.textContent = "No treatments linked to this profile yet.";
       list.append(empty);
       return;
     }
@@ -385,8 +379,6 @@ export function createPatientsFeature({
         const row = document.createElement("article");
         row.className = "patient-sale-row";
         const detail = document.createElement("div");
-        const receipt = document.createElement("strong");
-        receipt.textContent = sale.receiptNo || "Sale";
         const metadata = document.createElement("span");
         const items = (Array.isArray(sale.items) ? sale.items : [])
           .map((item) => `${item.name} × ${item.quantity}`)
@@ -397,10 +389,8 @@ export function createPatientsFeature({
           items,
           sale.status === "void" ? "Voided" : ""
         ].filter(Boolean).join(" · ");
-        detail.append(receipt, metadata);
-        const amount = document.createElement("strong");
-        amount.textContent = `${sale.status === "void" ? "VOID · " : ""}${formatMoney(Number(sale.total) || 0)}`;
-        row.append(detail, amount);
+        detail.append(metadata);
+        row.append(detail);
         list.append(row);
       });
   }
@@ -547,7 +537,7 @@ export function createPatientsFeature({
       return;
     }
     const confirmed = window.confirm(
-      `Merge ${duplicates.length} duplicate profile${duplicates.length === 1 ? "" : "s"} into ${profile.name}? Linked sales will move to this profile, and the duplicates will be archived.`
+      `Merge ${duplicates.length} duplicate profile${duplicates.length === 1 ? "" : "s"} into ${profile.name}? Treatment history will move to this profile, and the duplicates will be archived.`
     );
     if (!confirmed) return;
     let movedSales = 0;
@@ -589,7 +579,6 @@ export function createPatientsFeature({
       "Phone",
       "Last visit",
       "Visits",
-      "Lifetime spend",
       "Branches",
       "Status"
     ]];
@@ -600,7 +589,6 @@ export function createPatientsFeature({
         profile.phone,
         summary.lastVisit,
         summary.visits,
-        summary.lifetimeSpend.toFixed(2),
         [...summary.branches].map((id) => branches.get(id) || "Unknown branch").join("; "),
         profile.archived ? "Archived" : "Active"
       ].map((value) => csvCell(value));

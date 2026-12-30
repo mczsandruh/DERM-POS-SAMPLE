@@ -1,10 +1,11 @@
+import { calculateRestoredInventoryQuantity } from "./inventory-usage.mjs";
 import {
   collection,
   doc,
   getDocs,
   query,
+  runTransaction,
   serverTimestamp,
-  updateDoc,
   where,
   writeBatch
 } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js";
@@ -122,16 +123,68 @@ export function createHistoryFeature({
       return;
     }
     try {
-      await updateDoc(doc(db, "sales", sale.id), {
-        status: "void",
-        voidReason: reason.trim(),
-        voidedAt: serverTimestamp(),
-        voidedBy: auth.currentUser.email || ""
+      const restoredItems = await runTransaction(db, async (transaction) => {
+        const saleRef = doc(db, "sales", sale.id);
+        const saleSnapshot = await transaction.get(saleRef);
+        if (!saleSnapshot.exists()) throw new Error("Cannot void this receipt because it no longer exists.");
+        const currentSale = saleSnapshot.data();
+        if (currentSale.status === "void") throw new Error("This receipt has already been voided.");
+        const deductions = currentSale.inventoryDeductions || [];
+        if (!Array.isArray(deductions)) throw new Error("Cannot restore stock because this receipt has invalid inventory data.");
+        const restoreByItemId = new Map();
+        deductions.forEach((deduction) => {
+          if (!deduction || typeof deduction.inventoryItemId !== "string"
+            || !Number.isSafeInteger(deduction.deductedQuantity) || deduction.deductedQuantity < 0) {
+            throw new Error("Cannot restore stock because this receipt has invalid inventory data.");
+          }
+          if (!deduction.deductedQuantity) return;
+          const restored = (restoreByItemId.get(deduction.inventoryItemId) || 0) + deduction.deductedQuantity;
+          if (!Number.isSafeInteger(restored)) {
+            throw new Error(`Cannot restore stock for ${deduction.name || "an inventory item"}; quantity is invalid.`);
+          }
+          restoreByItemId.set(deduction.inventoryItemId, restored);
+        });
+        const restoreItems = [...restoreByItemId.entries()];
+        const inventoryRefs = restoreItems.map(([itemId]) => doc(db, "inventoryItems", itemId));
+        const inventorySnapshots = await Promise.all(inventoryRefs.map((inventoryRef) => transaction.get(inventoryRef)));
+        const nextQuantities = inventorySnapshots.map((inventorySnapshot, index) => {
+          const [itemId, restoreQuantity] = restoreItems[index];
+          if (!inventorySnapshot.exists()) {
+            const deduction = deductions.find((entry) => entry.inventoryItemId === itemId);
+            throw new Error(`Cannot void this receipt because ${deduction?.name || "an inventory item"} was deleted. Restore the original inventory record first.`);
+          }
+          const quantity = inventorySnapshot.data().quantity;
+          let nextQuantity;
+          try {
+            nextQuantity = calculateRestoredInventoryQuantity(quantity, restoreQuantity);
+          } catch {
+            throw new Error(`Cannot restore stock for ${inventorySnapshot.data().name || "an inventory item"}; quantity is invalid.`);
+          }
+          return nextQuantity;
+        });
+        inventoryRefs.forEach((inventoryRef, index) => {
+          transaction.update(inventoryRef, {
+            quantity: nextQuantities[index],
+            updatedAt: serverTimestamp()
+          });
+        });
+        transaction.update(saleRef, {
+          status: "void",
+          voidReason: reason.trim(),
+          voidedAt: serverTimestamp(),
+          voidedBy: auth.currentUser.email || ""
+        });
+        return restoreItems.length;
       });
-      showToast(`Receipt ${sale.receiptNo} voided.`);
+      showToast(restoredItems
+        ? `Receipt ${sale.receiptNo} voided; deducted stock restored.`
+        : `Receipt ${sale.receiptNo} voided.`);
       await updateSalesHistory();
     } catch (error) {
-      showToast(`Sale could not be voided: ${firebaseErrorMessage(error)}`);
+      const message = error instanceof Error && error.message.startsWith("Cannot ")
+        ? error.message
+        : firebaseErrorMessage(error);
+      showToast(`Sale could not be voided: ${message}`);
     }
   }
 

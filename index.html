@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#F0F8FF">
   <link rel="manifest" href="./manifest.webmanifest">
   <title>Derm Estetika POS</title>
-  <link rel="stylesheet" href="./derm-estetika-pos.css?v=24">
-  <script type="module" src="./app.js?v=38"></script>
+  <link rel="stylesheet" href="./derm-estetika-pos.css?v=25">
+  <script type="module" src="./app.js?v=39"></script>
 </head>
 <body>
   <section class="auth-screen" id="auth-screen">
@@ -279,6 +279,12 @@
         <label class="catalog-field">Add-ons (one per line: name | price)
           <textarea id="catalog-addons" rows="3" placeholder="Upgrade | 500&#10;Extra session | 1200"></textarea>
         </label>
+        <div class="catalog-field">
+          <strong>Supplies used per service</strong>
+          <p class="sub">Set whole-number quantities for one service. Stock is deducted when its sale is saved.</p>
+          <div id="catalog-inventory-usage"></div>
+          <button class="btn catalog-edit" id="add-catalog-inventory-usage" type="button">Add supply</button>
+        </div>
         <div class="mf">
           <button class="btn" id="cancel-catalog-edit-button" type="button">Cancel</button>
           <button class="btn p" type="submit">Save service</button>
@@ -378,7 +384,6 @@
           <div class="patient-summary">
             <div><span>Visits</span><strong id="patient-detail-visits">0</strong></div>
             <div><span>Last visit</span><strong id="patient-detail-last-visit">No visits</strong></div>
-            <div><span>Lifetime spend</span><strong id="patient-detail-spend">₱0</strong></div>
           </div>
           <div id="patient-detail-contact" class="patient-detail-contact"></div>
           <section class="patient-notes"><h3>Notes</h3><p id="patient-detail-notes"></p></section>

@@ -1,5 +1,6 @@
 import { allocateDiscount, calculateTotals, roundMoney } from "./money-utils.mjs";
 import { catalogVersion, defaultCategories, defaultCatalog } from "./catalog-data.mjs";
+import { aggregateInventoryUsage, calculateInventoryDeduction } from "./inventory-usage.mjs";
 import { auth, db, isPrimaryOwner, primaryOwnerEmail } from "./firebase.js";
 import { createHistoryFeature } from "./history.js";
 import { createInventoryFeature } from "./inventory.js";
@@ -92,6 +93,7 @@ import {
   let activeService = null;
   let editingServiceId = null;
   let editingServiceOriginal = null;
+  let catalogInventoryItems = [];
   let payment = "Cash";
   let cart = [];
   let sales = [];
@@ -169,6 +171,12 @@ import {
         addOn && typeof addOn.id === "string" && typeof addOn.name === "string"
         && Number.isFinite(addOn.price) && addOn.price >= 0
       )))
+      && (service.inventoryUsage === undefined || (Array.isArray(service.inventoryUsage) && service.inventoryUsage.every((usage) =>
+        usage && typeof usage.inventoryItemId === "string"
+        && typeof usage.name === "string"
+        && typeof usage.unit === "string"
+        && Number.isSafeInteger(usage.quantity) && usage.quantity > 0
+      )))
     );
   }
 
@@ -187,6 +195,12 @@ import {
         id: addOn.id,
         name: addOn.name,
         price: addOn.price
+      })),
+      inventoryUsage: (service.inventoryUsage || []).map((usage) => ({
+        inventoryItemId: usage.inventoryItemId,
+        name: usage.name,
+        unit: usage.unit,
+        quantity: usage.quantity
       }))
     });
   }
@@ -885,12 +899,11 @@ import {
     $("#patient-detail-status").className = "patient-status";
     $("#patient-detail-visits").textContent = "8";
     $("#patient-detail-last-visit").textContent = "Dec 18, 2026";
-    $("#patient-detail-spend").textContent = formatMoney(18450);
     $("#patient-detail-actions").replaceChildren();
     $("#patient-detail-contact").replaceChildren();
     for (const [label, value] of [
       ["Phone", "0917 123 4567"],
-      ["Branch visits", "Main owner"]
+      ["Branch visits", "DERM ESTETIKA PRIME, DERM ESTETIKA FACE AND BODY CENTER"]
     ]) {
       const field = document.createElement("div");
       field.className = "patient-detail-field";
@@ -906,7 +919,7 @@ import {
     const table = document.createElement("table");
     table.className = "patient-table";
     const header = document.createElement("tr");
-    ["Name", "Phone", "Last visit", "Total spent"].forEach((label) => {
+    ["Name", "Phone", "Last visit", "Visits"].forEach((label) => {
       const cell = document.createElement("th");
       cell.textContent = label;
       header.append(cell);
@@ -915,15 +928,14 @@ import {
     head.append(header);
     const body = document.createElement("tbody");
     [
-      ["Jamie Santos", "0917 123 4567", "Dec 18, 2026", formatMoney(18450)],
-      ["Morgan Reyes", "0928 555 0142", "Nov 27, 2026", formatMoney(6200)]
+      ["Jamie Santos", "0917 123 4567", "Dec 18, 2026", "8"],
+      ["Morgan Reyes", "0928 555 0142", "Nov 27, 2026", "3"]
     ].forEach((values, index) => {
       const row = document.createElement("tr");
       if (!index) row.className = "selected";
-      values.forEach((value, columnIndex) => {
+      values.forEach((value) => {
         const cell = document.createElement("td");
         cell.textContent = value;
-        if (columnIndex === 3) cell.className = "r";
         row.append(cell);
       });
       body.append(row);
@@ -932,27 +944,23 @@ import {
     $("#patient-table-container").replaceChildren(table);
     $("#patient-result-count").textContent = "2 patients";
 
-    const sales = [
-      ["DE-20261218-014", "Dec 18, 2026 · Main owner · Facial treatment", formatMoney(2500)],
-      ["DE-20261120-009", "Nov 20, 2026 · Main owner · Skin care service", formatMoney(1850)]
+    const treatments = [
+      "Dec 18, 2026 · DERM ESTETIKA PRIME · Facial treatment × 1",
+      "Nov 20, 2026 · DERM ESTETIKA FACE AND BODY CENTER · Skin care service × 1"
     ];
     const salesList = $("#patient-detail-sales");
     salesList.replaceChildren();
     const salesHeading = document.createElement("h3");
-    salesHeading.textContent = "Linked sales";
+    salesHeading.textContent = "Treatment history";
     salesList.append(salesHeading);
-    sales.forEach(([receiptNo, description, total]) => {
+    treatments.forEach((description) => {
       const row = document.createElement("article");
       row.className = "patient-sale-row";
       const details = document.createElement("div");
-      const receipt = document.createElement("strong");
-      receipt.textContent = `Receipt ${receiptNo}`;
       const metadata = document.createElement("span");
       metadata.textContent = description;
-      details.append(receipt, metadata);
-      const amount = document.createElement("strong");
-      amount.textContent = total;
-      row.append(details, amount);
+      details.append(metadata);
+      row.append(details);
       salesList.append(row);
     });
   }
@@ -1395,19 +1403,123 @@ import {
     }
   }
 
-  function showCatalogForm(id) {
+  function addCatalogInventoryUsageRow(usage = {}) {
+    const container = $("#catalog-inventory-usage");
+    const row = document.createElement("div");
+    row.className = "catalog-inventory-usage-row";
+    const itemSelect = document.createElement("select");
+    itemSelect.setAttribute("aria-label", "Inventory item used by this service");
+    const placeholder = document.createElement("option");
+    placeholder.value = "";
+    placeholder.textContent = "Choose inventory item";
+    itemSelect.append(placeholder);
+    catalogInventoryItems.forEach((item) => {
+      const option = document.createElement("option");
+      option.value = item.id;
+      option.textContent = `${item.name} (${item.quantity} ${item.unit} in stock)`;
+      itemSelect.append(option);
+    });
+    if (usage.inventoryItemId && !catalogInventoryItems.some((item) => item.id === usage.inventoryItemId)) {
+      const missing = document.createElement("option");
+      missing.value = usage.inventoryItemId;
+      missing.textContent = `${usage.name || "Missing inventory item"} (not found)`;
+      itemSelect.append(missing);
+    }
+    itemSelect.value = usage.inventoryItemId || "";
+    const quantity = document.createElement("input");
+    quantity.type = "number";
+    quantity.min = "1";
+    quantity.step = "1";
+    quantity.value = String(usage.quantity || 1);
+    quantity.setAttribute("aria-label", "Quantity used per service");
+    const quantityLabel = document.createElement("label");
+    quantityLabel.className = "catalog-inventory-usage-quantity";
+    quantityLabel.textContent = "Qty / service";
+    quantityLabel.append(quantity);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "btn catalog-delete";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => {
+      row.remove();
+      if (!container.children.length && !catalogInventoryItems.length) {
+        const empty = document.createElement("p");
+        empty.className = "sub";
+        empty.textContent = "Add inventory items before setting service usage.";
+        container.append(empty);
+      }
+    });
+    row.append(itemSelect, quantityLabel, remove);
+    container.append(row);
+  }
+
+  function renderCatalogInventoryUsage(usage = []) {
+    const container = $("#catalog-inventory-usage");
+    container.replaceChildren();
+    if (!catalogInventoryItems.length && !usage.length) {
+      const empty = document.createElement("p");
+      empty.className = "sub";
+      empty.textContent = "Add inventory items before setting service usage.";
+      container.append(empty);
+      return;
+    }
+    usage.forEach(addCatalogInventoryUsageRow);
+  }
+
+  function readCatalogInventoryUsage() {
+    const rows = [...$("#catalog-inventory-usage").querySelectorAll(".catalog-inventory-usage-row")];
+    const usage = [];
+    const itemIds = new Set();
+    for (let index = 0; index < rows.length; index += 1) {
+      const itemId = rows[index].querySelector("select").value;
+      const quantity = Number(rows[index].querySelector("input").value);
+      const item = catalogInventoryItems.find((candidate) => candidate.id === itemId);
+      if (!item) {
+        showToast(`Choose an existing inventory item or remove supply row ${index + 1}.`);
+        return null;
+      }
+      if (!Number.isSafeInteger(quantity) || quantity <= 0) {
+        showToast(`Enter a whole-number quantity greater than zero for ${item.name}.`);
+        return null;
+      }
+      if (itemIds.has(item.id)) {
+        showToast(`Add ${item.name} only once and combine its quantity.`);
+        return null;
+      }
+      itemIds.add(item.id);
+      usage.push({
+        inventoryItemId: item.id,
+        name: item.name,
+        unit: item.unit,
+        quantity
+      });
+    }
+    return usage;
+  }
+
+  async function showCatalogForm(id) {
     const form = $("#catalog-service-form");
     const service = id === null ? null : catalog.find((candidate) => candidate.id === id);
     if (id !== null && !service) {
       showToast("That service changed or was removed. Refresh the catalog and try again.");
       return;
     }
+    try {
+      const inventorySnapshot = await getDocs(collection(db, "inventoryItems"));
+      catalogInventoryItems = inventorySnapshot.docs
+        .map((item) => ({ ...item.data(), id: item.id }))
+        .filter((item) => typeof item.name === "string" && typeof item.unit === "string"
+          && Number.isSafeInteger(item.quantity));
+    } catch (error) {
+      showToast(`Inventory items could not be loaded: ${firebaseErrorMessage(error)}`);
+      return;
+    }
     editingServiceId = id;
     editingServiceOriginal = service ? catalogServiceSignature(service) : null;
     $("#catalog-dialog-title").textContent = service ? "Edit service" : "Add service";
     $("#catalog-dialog-description").textContent = service
-      ? "Update the service details, price, options or add-ons."
-      : "Set up a service with its price, selectable options and add-ons.";
+      ? "Update the service details, price, options, add-ons or supply usage."
+      : "Set up a service with its price, selectable options, add-ons and supply usage.";
     $("#catalog-service-list").hidden = true;
     $("#new-service-button").hidden = true;
     $("#category-manager").hidden = true;
@@ -1422,6 +1534,8 @@ import {
     $("#catalog-options").value = service?.options?.join("\n") || "";
     $("#catalog-option-required").checked = Boolean(service?.optionRequired);
     $("#catalog-addons").value = service?.addOns?.map((addOn) => `${addOn.name} | ${addOn.price}`).join("\n") || "";
+    renderCatalogInventoryUsage(service?.inventoryUsage || []);
+    $("#add-catalog-inventory-usage").disabled = catalogInventoryItems.length === 0;
     $("#catalog-name").focus();
   }
 
@@ -1452,6 +1566,8 @@ import {
       showToast("Enter a service name and valid non-negative prices.");
       return;
     }
+    const inventoryUsage = readCatalogInventoryUsage();
+    if (inventoryUsage === null) return;
     const addOns = [];
     for (let index = 0; index < addOnLines.length; index += 1) {
       const separator = addOnLines[index].lastIndexOf("|");
@@ -1479,6 +1595,7 @@ import {
       service.optionRequired = $("#catalog-option-required").checked;
     }
     if (addOns.length) service.addOns = addOns;
+    if (inventoryUsage.length) service.inventoryUsage = inventoryUsage;
 
     const originalId = editingServiceId;
     const originalSignature = editingServiceOriginal;
@@ -1862,6 +1979,13 @@ import {
       showToast("Enter enough cash to complete the sale.");
       return;
     }
+    let inventoryUsage;
+    try {
+      inventoryUsage = aggregateInventoryUsage(cart);
+    } catch (error) {
+      showToast(error.message);
+      return;
+    }
 
     const now = new Date();
     const saleBranchId = activeBranchId;
@@ -1912,13 +2036,39 @@ import {
     try {
       await runTransaction(db, async (transaction) => {
         const counterRef = doc(db, "appData", `receiptCounter-${saleBranchId}`);
-        const counterSnapshot = await transaction.get(counterRef);
+        const inventoryRefs = inventoryUsage.map((usage) => doc(db, "inventoryItems", usage.inventoryItemId));
+        const [counterSnapshot, ...inventorySnapshots] = await Promise.all([
+          transaction.get(counterRef),
+          ...inventoryRefs.map((inventoryRef) => transaction.get(inventoryRef))
+        ]);
         const lastNumber = counterSnapshot.exists()
           ? Number(counterSnapshot.data().lastNumber) || 0
           : 0;
         const number = lastNumber + 1;
         const receiptNo = `DE-${saleBranch.receiptCode}-${localDateString(now).replace(/-/g, "")}-${String(number).padStart(3, "0")}`;
         saleData.receiptNo = receiptNo;
+        saleData.inventoryDeductions = inventoryUsage.map((usage, index) => {
+          const inventorySnapshot = inventorySnapshots[index];
+          const itemExists = inventorySnapshot.exists();
+          const inventoryData = itemExists ? inventorySnapshot.data() : null;
+          const deduction = calculateInventoryDeduction(
+            usage.quantity,
+            itemExists ? inventoryData.quantity : null
+          );
+          if (deduction.deductedQuantity > 0) {
+            transaction.update(inventoryRefs[index], {
+              quantity: inventoryData.quantity - deduction.deductedQuantity,
+              updatedAt: serverTimestamp()
+            });
+          }
+          return {
+            inventoryItemId: usage.inventoryItemId,
+            name: itemExists ? inventoryData.name : usage.name,
+            unit: itemExists ? inventoryData.unit : usage.unit,
+            requiredQuantity: usage.quantity,
+            ...deduction
+          };
+        });
         transaction.set(counterRef, {
           lastNumber: number,
           lastReceiptNo: receiptNo,
@@ -1941,7 +2091,14 @@ import {
       showToast(`Staff preference could not be saved: ${error.message}`);
     }
     resetDraft(false);
-    showReceipt(sale);
+    const shortages = (sale.inventoryDeductions || []).filter((deduction) => deduction.shortfallQuantity > 0);
+    const shortageMessage = shortages.length
+      ? shortages.slice(0, 3).map((deduction) => deduction.missing
+        ? `${deduction.name} is missing from inventory`
+        : `${deduction.name} is short by ${deduction.shortfallQuantity} ${deduction.unit}`).join("; ")
+        + (shortages.length > 3 ? `; and ${shortages.length - 3} more` : "")
+      : "";
+    showReceipt(sale, shortageMessage);
   }
 
   function receiptText(sale) {
@@ -1969,10 +2126,13 @@ import {
     return lines.join("\n");
   }
 
-  function showReceipt(sale) {
+  function showReceipt(sale, stockWarning = "") {
     $("#receipt-preview").textContent = receiptText(sale);
     $("#print-receipt").textContent = receiptText(sale);
-    $("#receipt-dialog .sub").textContent = `Receipt saved for ${sale.branchName || "Unassigned / legacy"}.`;
+    $("#receipt-dialog .sub").textContent = [
+      `Receipt saved for ${sale.branchName || "Unassigned / legacy"}.`,
+      stockWarning ? `Stock warning: ${stockWarning}.` : ""
+    ].filter(Boolean).join(" ");
     elements.receiptDialog.showModal();
   }
 
@@ -2323,6 +2483,7 @@ import {
       await renderOwnerRequests();
     });
     $("#new-service-button").addEventListener("click", () => showCatalogForm(null));
+    $("#add-catalog-inventory-usage").addEventListener("click", () => addCatalogInventoryUsageRow());
     $("#cancel-catalog-edit-button").addEventListener("click", hideCatalogForm);
     $("#catalog-service-form").addEventListener("submit", saveCatalogService);
     $("#lock-button").addEventListener("click", async () => {
@@ -2399,7 +2560,6 @@ import {
   const patientsFeature = createPatientsFeature({
     db,
     auth,
-    formatMoney,
     localDateString,
     isPrimaryOwner,
     firebaseErrorMessage,
