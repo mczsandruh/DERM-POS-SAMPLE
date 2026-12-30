@@ -1,16 +1,18 @@
-const CACHE_NAME = "derm-estetika-pos-v19";
+const CACHE_NAME = "derm-estetika-pos-9f325b87dadc";
 const APP_ASSETS = [
   "./",
   "./index.html",
-  "./app.js?v=39",
+  "./app.js?v=a1d317385f15",
   "./firebase.js",
   "./patients.js",
   "./inventory.js",
   "./inventory-usage.mjs",
+  "./inventory-log.mjs",
   "./history.js",
+  "./catalog-migration.mjs",
   "./catalog-data.mjs",
   "./money-utils.mjs",
-  "./derm-estetika-pos.css?v=25",
+  "./derm-estetika-pos.css?v=4818ebf6c1b6",
   "./manifest.webmanifest",
   "./assets/derm-estetika-logo.jpg"
 ];
@@ -39,6 +41,25 @@ self.addEventListener("fetch", (event) => {
   const isFirebaseModule = requestUrl.origin === "https://www.gstatic.com"
     && requestUrl.href.startsWith(FIREBASE_MODULES);
   if (!isAppAsset && !isFirebaseModule) return;
+
+  if (isAppAsset) {
+    event.respondWith(
+      fetch(event.request).then((response) => {
+        if (response.ok) {
+          const cachedResponse = response.clone();
+          event.waitUntil(caches.open(CACHE_NAME)
+            .then((cache) => cache.put(event.request, cachedResponse))
+            .catch((error) => console.error("Could not update the app cache.", error)));
+        }
+        return response;
+      }).catch(() => caches.match(event.request).then((cachedResponse) => {
+        if (cachedResponse) return cachedResponse;
+        if (event.request.mode === "navigate") return caches.match("./index.html");
+        return Response.error();
+      }))
+    );
+    return;
+  }
 
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {

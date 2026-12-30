@@ -1,7 +1,8 @@
 import { allocateDiscount, calculateTotals, roundMoney } from "./money-utils.mjs";
 import { catalogVersion, defaultCategories, defaultCatalog } from "./catalog-data.mjs";
-import { aggregateInventoryUsage, calculateInventoryDeduction } from "./inventory-usage.mjs";
-import { auth, db, isPrimaryOwner, primaryOwnerEmail } from "./firebase.js";
+import { mergeCatalogAdditively } from "./catalog-migration.mjs";
+import { aggregateInventoryUsage } from "./inventory-usage.mjs";
+import { auth, db, functions, isPrimaryOwner, primaryOwnerEmail } from "./firebase.js";
 import { createHistoryFeature } from "./history.js";
 import { createInventoryFeature } from "./inventory.js";
 import { createPatientsFeature } from "./patients.js";
@@ -15,6 +16,7 @@ import {
   signInWithEmailAndPassword,
   signOut
 } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-auth.js";
+import { httpsCallable } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-functions.js";
 import {
   collection,
   doc,
@@ -34,6 +36,7 @@ import {
 (() => {
   let categories = [...defaultCategories];
   const staffStorageKey = "dermEstetikaLastStaff";
+  const branchStorageKey = "dermEstetikaLastBranch";
   const POS_BRANCHES = Object.freeze({
     prime: {
       id: "prime",
@@ -96,10 +99,9 @@ import {
   let catalogInventoryItems = [];
   let payment = "Cash";
   let cart = [];
-  let sales = [];
+  let sharedInventoryItems = [];
+  let sharedInventoryLoaded = false;
   let catalog = defaultCatalog;
-  let patientProfiles = [];
-  let editingPatientId = null;
   let toastTimer;
   let appEventsBound = false;
   let activeUid = null;
@@ -107,7 +109,6 @@ import {
   let catalogUnsubscribe = null;
   let activeOwnerUnsubscribe = null;
   let idleLockTimer = null;
-  let historyLoadId = 0;
   let creatingOwnerAccount = false;
   let pendingApprovalUid = null;
   let pendingApprovalUnsubscribe = null;
@@ -228,6 +229,24 @@ import {
     return POS_BRANCHES[branchId] || POS_BRANCHES.prime;
   }
 
+  function loadSavedBranchId() {
+    try {
+      const savedBranchId = localStorage.getItem(branchStorageKey);
+      return POS_BRANCHES[savedBranchId] ? savedBranchId : activeBranchId;
+    } catch (error) {
+      showToast(`Branch preference could not be loaded: ${error.message}`);
+      return activeBranchId;
+    }
+  }
+
+  function saveActiveBranchId() {
+    try {
+      localStorage.setItem(branchStorageKey, activeBranchId);
+    } catch (error) {
+      showToast(`Branch preference could not be saved: ${error.message}`);
+    }
+  }
+
   function branchCatalogRef(branchId = activeBranchId) {
     return doc(db, "appData", `catalog-${branchId}`);
   }
@@ -289,20 +308,30 @@ import {
         ? initialData.catalogVersion
         : 0;
       if (existingCatalogVersion < catalogVersion && isPrimaryOwner(user)) {
+        let addedServices = 0;
         await runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(catalogRef);
-          const currentVersion = Number.isInteger(snapshot.data()?.catalogVersion)
-            ? snapshot.data().catalogVersion
+          const currentData = snapshot.data();
+          const currentVersion = Number.isInteger(currentData?.catalogVersion)
+            ? currentData.catalogVersion
             : 0;
           if (!snapshot.exists() || currentVersion >= catalogVersion) return;
-          transaction.update(catalogRef, {
-            catalogVersion,
+          const merged = mergeCatalogAdditively(currentData, {
             categories: defaultCategories,
             services: defaultCatalog
           });
+          addedServices = merged.addedServices;
+          transaction.update(catalogRef, {
+            catalogVersion,
+            categories: merged.categories,
+            services: merged.services
+          });
         });
-        showToast("The shared source catalog was replaced with the current price list.");
-      } else {
+        showToast(addedServices
+          ? `Added ${addedServices} new services to the shared source catalog without replacing your edits.`
+          : "Updated the shared source catalog version without replacing your edits.");
+      }
+      {
         const currentServices = initialData.services;
         const currentCategories = initialData.categories;
         const needsMigration = Array.isArray(currentServices) && currentServices.some((service) =>
@@ -360,16 +389,23 @@ import {
       if (currentVersion < catalogVersion) {
         await runTransaction(db, async (transaction) => {
           const snapshot = await transaction.get(activeCatalogRef);
-          const storedVersion = Number.isInteger(snapshot.data()?.catalogVersion)
-            ? snapshot.data().catalogVersion
+          const currentData = snapshot.data();
+          const storedVersion = Number.isInteger(currentData?.catalogVersion)
+            ? currentData.catalogVersion
             : 0;
           if (!snapshot.exists() || storedVersion >= catalogVersion) return;
+          const branchDefaults = splitCatalogForBranch({
+            categories: defaultCategories,
+            services: defaultCatalog
+          }, branch);
+          const merged = mergeCatalogAdditively(currentData, branchDefaults);
           transaction.update(activeCatalogRef, {
             catalogVersion,
-            ...splitCatalogForBranch({ categories: defaultCategories, services: defaultCatalog }, branch)
+            categories: merged.categories,
+            services: merged.services
           });
         });
-        showToast(`${branch.name} catalog was replaced with the current price list.`);
+        showToast(`${branch.name} catalog was migrated additively; existing prices and service edits were preserved.`);
       }
     }
 
@@ -412,227 +448,6 @@ import {
     });
   }
 
-  async function loadPatientProfiles() {
-    if (!auth.currentUser) return;
-    const snapshot = await getDocs(collection(db, "patientProfiles"));
-    patientProfiles = snapshot.docs
-      .map((profile) => ({ ...profile.data(), id: profile.id }))
-      .filter((profile) => typeof profile.name === "string" && typeof profile.phone === "string")
-      .sort((left, right) => left.name.localeCompare(right.name));
-    renderPatientSelector();
-    renderPatientList();
-  }
-
-  function renderPatientSelector() {
-    const selectedId = elements.patient.value;
-    elements.patient.replaceChildren();
-    const walkIn = document.createElement("option");
-    walkIn.value = "";
-    walkIn.textContent = "Walk-in / no linked profile";
-    elements.patient.append(walkIn);
-    patientProfiles.forEach((profile) => {
-      const option = document.createElement("option");
-      option.value = profile.id;
-      option.textContent = profile.phone ? `${profile.name} · ${profile.phone}` : profile.name;
-      elements.patient.append(option);
-    });
-    elements.patient.value = patientProfiles.some((profile) => profile.id === selectedId) ? selectedId : "";
-  }
-
-  function showPatientForm(profile = null) {
-    editingPatientId = profile?.id || null;
-    $("#patient-name").value = profile?.name || "";
-    $("#patient-phone").value = profile?.phone || "";
-    $("#patient-notes").value = profile?.notes || "";
-    $("#patient-form").hidden = false;
-    $("#new-patient-button").hidden = true;
-    $("#patient-history").hidden = true;
-    $("#patient-list").hidden = true;
-    $("#patient-name").focus();
-  }
-
-  function hidePatientForm() {
-    editingPatientId = null;
-    $("#patient-form").reset();
-    $("#patient-form").hidden = true;
-    $("#new-patient-button").hidden = false;
-    $("#patient-list").hidden = false;
-  }
-
-  function renderPatientList() {
-    const list = $("#patient-list");
-    if (!list) return;
-    list.replaceChildren();
-    const search = $("#patient-search")?.value.trim().toLocaleLowerCase() || "";
-    const matches = patientProfiles.filter((profile) =>
-      `${profile.name} ${profile.phone} ${profile.notes || ""}`.toLocaleLowerCase().includes(search)
-    );
-    if (!matches.length) {
-      const empty = document.createElement("p");
-      empty.className = "sub";
-      empty.textContent = search ? "No patients match your search." : "No patient profiles yet.";
-      list.append(empty);
-      return;
-    }
-    matches.forEach((profile) => {
-      const row = document.createElement("div");
-      row.className = "catalog-service";
-      const details = document.createElement("div");
-      const name = document.createElement("strong");
-      name.textContent = profile.name;
-      const meta = document.createElement("span");
-      meta.textContent = [profile.phone, profile.notes].filter(Boolean).join(" · ") || "No contact details";
-      details.append(name, meta);
-      const actions = document.createElement("div");
-      actions.className = "catalog-actions";
-      const edit = document.createElement("button");
-      edit.type = "button";
-      edit.className = "btn catalog-edit";
-      edit.textContent = "Edit";
-      edit.addEventListener("click", () => showPatientForm(profile));
-      const history = document.createElement("button");
-      history.type = "button";
-      history.className = "btn catalog-edit";
-      history.textContent = "Sales";
-      history.addEventListener("click", () => showPatientHistory(profile));
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "btn catalog-delete";
-      remove.textContent = "Delete";
-      remove.addEventListener("click", () => deletePatientProfile(profile));
-      actions.append(edit, history, remove);
-      row.append(details, actions);
-      list.append(row);
-    });
-  }
-
-  async function showPatientHistory(profile) {
-    const history = $("#patient-history");
-    history.hidden = false;
-    history.replaceChildren();
-    const heading = document.createElement("h4");
-    heading.textContent = `Sales for ${profile.name}`;
-    const loading = document.createElement("p");
-    loading.className = "sub";
-    loading.textContent = "Loading linked sales...";
-    history.append(heading, loading);
-    try {
-      const snapshot = await getDocs(query(
-        collection(db, "sales"),
-        where("ownerUid", "==", auth.currentUser.uid),
-        where("patientId", "==", profile.id)
-      ));
-      const records = snapshot.docs
-        .map((sale) => ({ ...sale.data(), id: sale.id }))
-        .sort((left, right) => String(right.timestamp || "").localeCompare(String(left.timestamp || "")));
-      history.replaceChildren(heading);
-      if (!records.length) {
-        const empty = document.createElement("p");
-        empty.className = "sub";
-        empty.textContent = "No sales are linked to this profile yet.";
-        history.append(empty);
-        return;
-      }
-      const list = document.createElement("div");
-      list.className = "catalog-service-list";
-      records.forEach((sale) => {
-        const row = document.createElement("div");
-        row.className = "catalog-service";
-        const details = document.createElement("div");
-        const receipt = document.createElement("strong");
-        receipt.textContent = sale.receiptNo || "Sale";
-        const meta = document.createElement("span");
-        const items = (Array.isArray(sale.items) ? sale.items : [])
-          .map((item) => `${item.name} × ${item.quantity}`)
-          .join(", ");
-        meta.textContent = `${sale.date || ""} · ${items}${sale.status === "void" ? " · VOIDED" : ""}`;
-        details.append(receipt, meta);
-        const total = document.createElement("strong");
-        total.textContent = `${sale.status === "void" ? "VOID · " : ""}${formatMoney(Number(sale.total) || 0)}`;
-        row.append(details, total);
-        list.append(row);
-      });
-      history.append(list);
-    } catch (error) {
-      history.replaceChildren(heading);
-      const message = document.createElement("p");
-      message.className = "sub";
-      message.textContent = `Linked sales could not be loaded: ${firebaseErrorMessage(error)}`;
-      history.append(message);
-    }
-  }
-
-  async function savePatientProfile(event) {
-    event.preventDefault();
-    const name = $("#patient-name").value.trim();
-    const phone = $("#patient-phone").value.trim();
-    const notes = $("#patient-notes").value.trim();
-    if (!name) {
-      showToast("Enter the patient's name.");
-      return;
-    }
-    const existing = patientProfiles.find((profile) => profile.id === editingPatientId);
-    const profileRef = existing
-      ? doc(db, "patientProfiles", existing.id)
-      : doc(collection(db, "patientProfiles"));
-    try {
-      const profileData = {
-        ownerUid: auth.currentUser.uid,
-        name,
-        phone,
-        notes,
-        updatedAt: serverTimestamp()
-      };
-      if (existing) await updateDoc(profileRef, profileData);
-      else await setDoc(profileRef, { ...profileData, createdAt: serverTimestamp() });
-    } catch (error) {
-      showToast(`Patient profile could not be saved: ${firebaseErrorMessage(error)}`);
-      return;
-    }
-    const savedProfile = { ...(existing || {}), id: profileRef.id, name, phone, notes };
-    patientProfiles = [...patientProfiles.filter((profile) => profile.id !== savedProfile.id), savedProfile]
-      .sort((left, right) => left.name.localeCompare(right.name));
-    renderPatientSelector();
-    if (elements.patient.value === savedProfile.id) {
-      elements.customer.value = savedProfile.name;
-      elements.phone.value = savedProfile.phone;
-    }
-    renderPatientList();
-    hidePatientForm();
-    showToast(existing ? "Patient profile updated." : "Patient profile created.");
-  }
-
-  async function deletePatientProfile(profile) {
-    if (!window.confirm(`Delete ${profile.name}'s profile? Existing sales remain saved, but this profile's linked history will no longer be available.`)) return;
-    try {
-      await deleteDoc(doc(db, "patientProfiles", profile.id));
-    } catch (error) {
-      showToast(`Patient profile could not be deleted: ${firebaseErrorMessage(error)}`);
-      return;
-    }
-    patientProfiles = patientProfiles.filter((candidate) => candidate.id !== profile.id);
-    renderPatientSelector();
-    renderPatientList();
-    $("#patient-history").hidden = true;
-    showToast("Patient profile deleted.");
-  }
-
-  async function showPatientDialog() {
-    $("#patient-search").value = "";
-    hidePatientForm();
-    $("#patient-history").hidden = true;
-    $("#patients-dialog").showModal();
-    try {
-      await loadPatientProfiles();
-    } catch (error) {
-      $("#patient-list").replaceChildren();
-      const message = document.createElement("p");
-      message.className = "sub";
-      message.textContent = `Patient profiles could not be loaded: ${firebaseErrorMessage(error)}`;
-      $("#patient-list").append(message);
-    }
-  }
-
   function setAuthMessage(message) {
     elements.authMessage.textContent = message;
   }
@@ -648,6 +463,9 @@ import {
     }
     if (error.code === "failed-precondition") {
       return "Firestore needs a required index or setup. Deploy the included Firestore rules and indexes, then try again.";
+    }
+    if (error.code === "functions/not-found" || error.code === "functions/unavailable") {
+      return "The POS Cloud Functions are not available yet. Deploy the Functions before completing or voiding sales.";
     }
     if (error.code === "unavailable" || error.code === "not-found") {
       return "Firestore is not ready. Create the database in Firebase Console, then reload.";
@@ -744,7 +562,6 @@ import {
     if (!user) {
       stopWatchingOwnerApproval();
       activeUid = null;
-      activeBranchId = "prime";
       elements.branchSelector.value = activeBranchId;
       elements.branchSelector.disabled = false;
       updateBranchLabels();
@@ -753,9 +570,11 @@ import {
       elements.posRoot.hidden = true;
       elements.authScreen.hidden = false;
       elements.authPassword.value = "";
-      sales = [];
       patientsFeature.clear();
       inventoryFeature.clear();
+      historyFeature.clear();
+      sharedInventoryItems = [];
+      sharedInventoryLoaded = false;
       catalog = defaultCatalog;
       if (catalogUnsubscribe) catalogUnsubscribe();
       catalogUnsubscribe = null;
@@ -778,8 +597,14 @@ import {
     setAuthMessage("Loading branch services and shared records...");
     try {
       if (!isPrimaryOwner(user) && !(await requestOwnerApproval(user))) return;
+      activeBranchId = loadSavedBranchId();
       await loadCloudData(user);
       await patientsFeature.loadPatientProfiles();
+      try {
+        await inventoryFeature.loadInventoryItems();
+      } catch (error) {
+        showToast(`Shared inventory could not be loaded: ${firebaseErrorMessage(error)}`);
+      }
       activeUid = user.uid;
       elements.branchSelector.value = activeBranchId;
       updateBranchLabels();
@@ -1852,6 +1677,35 @@ import {
     return line;
   }
 
+  function createCartStockWarning() {
+    if (!sharedInventoryLoaded || !cart.length) return null;
+    let shortages;
+    try {
+      shortages = aggregateInventoryUsage(cart).filter((usage) => {
+        const inventoryItem = sharedInventoryItems.find((candidate) => candidate.id === usage.inventoryItemId);
+        return !inventoryItem || inventoryItem.quantity < usage.quantity;
+      });
+    } catch {
+      return null;
+    }
+    if (!shortages.length) return null;
+    const warning = document.createElement("section");
+    warning.className = "cart-stock-warning";
+    warning.setAttribute("role", "status");
+    const heading = document.createElement("strong");
+    heading.textContent = "Inventory is below the amount needed:";
+    const list = document.createElement("ul");
+    shortages.forEach((usage) => {
+      const inventoryItem = sharedInventoryItems.find((candidate) => candidate.id === usage.inventoryItemId);
+      const available = inventoryItem ? `${inventoryItem.quantity} ${inventoryItem.unit}` : "not tracked";
+      const entry = document.createElement("li");
+      entry.textContent = `${usage.name}: ${available} available; ${usage.quantity} ${usage.unit} needed`;
+      list.append(entry);
+    });
+    warning.append(heading, list);
+    return warning;
+  }
+
   function renderCart() {
     elements.cartLines.replaceChildren();
     if (!cart.length) {
@@ -1861,6 +1715,8 @@ import {
       elements.cartLines.append(empty);
     } else {
       for (const item of cart) elements.cartLines.append(createCartLine(item));
+      const stockWarning = createCartStockWarning();
+      if (stockWarning) elements.cartLines.append(stockWarning);
     }
     renderTotals();
   }
@@ -1898,6 +1754,8 @@ import {
   function resetDraft(announce = true) {
     cart = [];
     elements.patient.value = "";
+    $("#sale-save-as-patient").checked = false;
+    $("#sale-save-as-patient").disabled = false;
     elements.customer.value = "";
     elements.phone.value = "";
     elements.notes.value = "";
@@ -1942,6 +1800,7 @@ import {
 
     try {
       await loadCloudData(auth.currentUser, branchId);
+      saveActiveBranchId();
       historyFeature.updateSalesHistory();
       showToast(`${branchForId().name} POS is ready.`);
     } catch (error) {
@@ -1979,126 +1838,62 @@ import {
       showToast("Enter enough cash to complete the sale.");
       return;
     }
-    let inventoryUsage;
-    try {
-      inventoryUsage = aggregateInventoryUsage(cart);
-    } catch (error) {
-      showToast(error.message);
+    const checkoutPatient = patientsFeature.createCheckoutPatientDraft();
+    if (checkoutPatient.error) {
+      showToast(checkoutPatient.error);
       return;
     }
-
-    const now = new Date();
-    const saleBranchId = activeBranchId;
-    const saleBranch = branchForId(saleBranchId);
-    const saleId = doc(collection(db, "sales")).id;
-    const tendered = payment === "Cash" ? cash : totals.total;
-    const saleData = {
-      ownerUid: auth.currentUser.uid,
-      ownerEmail: auth.currentUser.email || "",
-      branchId: saleBranchId,
-      branchName: saleBranch.name,
-      timestamp: now.toISOString(),
-      date: elements.saleDate.value || localDateString(now),
-      time: new Intl.DateTimeFormat("en-GB", {
-        timeZone: "Asia/Manila",
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hourCycle: "h23"
-      }).format(now),
-      customer: elements.customer.value.trim() || "Walk-in",
+    const payload = {
+      branchId: activeBranchId,
+      date: elements.saleDate.value,
+      customer: elements.customer.value.trim(),
       phone: elements.phone.value.trim(),
-      patientId: elements.patient.value,
+      patientId: checkoutPatient.newPatient ? "" : checkoutPatient.patientId,
+      newPatient: checkoutPatient.newPatient || null,
       staff: elements.staff.value.trim(),
       notes: elements.notes.value.trim(),
       payment,
-      subtotal: roundMoney(totals.subtotal),
-      discount: roundMoney(totals.discount),
-      total: roundMoney(totals.total),
-      tendered: roundMoney(tendered),
-      change: roundMoney(Math.max(tendered - totals.total, 0)),
-      items: cart.map((item) => {
-        const price = roundMoney(unitPrice(item));
-        return {
-          name: item.service.name,
-          serviceId: item.service.id,
-          category: item.service.category,
-          options: [...item.options, ...item.addOns.map((addOn) => `+ ${addOn.name}`)].join("; "),
-          quantity: item.quantity,
-          unitPrice: price,
-          lineTotal: roundMoney(price * item.quantity)
-        };
-      })
+      discountMode: elements.discountMode.value,
+      discountValue: Number(elements.discountValue.value) || 0,
+      tendered: payment === "Cash" ? cash : totals.total,
+      items: cart.map((item) => ({
+        serviceId: item.service.id,
+        options: [...item.options],
+        addOnIds: item.addOns.map((addOn) => addOn.id),
+        quantity: item.quantity
+      }))
     };
 
     elements.complete.disabled = true;
     elements.branchSelector.disabled = true;
+    elements.cartLines.inert = true;
     try {
-      await runTransaction(db, async (transaction) => {
-        const counterRef = doc(db, "appData", `receiptCounter-${saleBranchId}`);
-        const inventoryRefs = inventoryUsage.map((usage) => doc(db, "inventoryItems", usage.inventoryItemId));
-        const [counterSnapshot, ...inventorySnapshots] = await Promise.all([
-          transaction.get(counterRef),
-          ...inventoryRefs.map((inventoryRef) => transaction.get(inventoryRef))
-        ]);
-        const lastNumber = counterSnapshot.exists()
-          ? Number(counterSnapshot.data().lastNumber) || 0
-          : 0;
-        const number = lastNumber + 1;
-        const receiptNo = `DE-${saleBranch.receiptCode}-${localDateString(now).replace(/-/g, "")}-${String(number).padStart(3, "0")}`;
-        saleData.receiptNo = receiptNo;
-        saleData.inventoryDeductions = inventoryUsage.map((usage, index) => {
-          const inventorySnapshot = inventorySnapshots[index];
-          const itemExists = inventorySnapshot.exists();
-          const inventoryData = itemExists ? inventorySnapshot.data() : null;
-          const deduction = calculateInventoryDeduction(
-            usage.quantity,
-            itemExists ? inventoryData.quantity : null
-          );
-          if (deduction.deductedQuantity > 0) {
-            transaction.update(inventoryRefs[index], {
-              quantity: inventoryData.quantity - deduction.deductedQuantity,
-              updatedAt: serverTimestamp()
-            });
-          }
-          return {
-            inventoryItemId: usage.inventoryItemId,
-            name: itemExists ? inventoryData.name : usage.name,
-            unit: itemExists ? inventoryData.unit : usage.unit,
-            requiredQuantity: usage.quantity,
-            ...deduction
-          };
-        });
-        transaction.set(counterRef, {
-          lastNumber: number,
-          lastReceiptNo: receiptNo,
-          updatedAt: serverTimestamp()
-        }, { merge: true });
-        transaction.set(doc(db, "sales", saleId), saleData);
-      });
+      const result = await httpsCallable(functions, "completeSale")(payload);
+      const sale = result.data?.sale;
+      if (!sale || typeof sale.id !== "string" || !sale.id) {
+        throw new Error("The server did not return a valid receipt.");
+      }
+      try {
+        if (sale.staff) localStorage.setItem(staffStorageKey, sale.staff);
+      } catch (error) {
+        showToast(`Staff preference could not be saved: ${error.message}`);
+      }
+      resetDraft(false);
+      const shortages = (sale.inventoryDeductions || []).filter((deduction) => deduction.shortfallQuantity > 0);
+      const shortageMessage = shortages.length
+        ? shortages.slice(0, 3).map((deduction) => deduction.missing
+          ? `${deduction.name} is missing from inventory`
+          : `${deduction.name} is short by ${deduction.shortfallQuantity} ${deduction.unit}`).join("; ")
+          + (shortages.length > 3 ? `; and ${shortages.length - 3} more` : "")
+        : "";
+      showReceipt(sale, shortageMessage);
     } catch (error) {
+      showToast(`Sale could not be completed: ${firebaseErrorMessage(error)}`);
+    } finally {
       elements.branchSelector.disabled = false;
-      showToast(`Sale could not be saved to your owner account: ${firebaseErrorMessage(error)}`);
+      elements.cartLines.inert = false;
       renderCart();
-      return;
     }
-    elements.branchSelector.disabled = false;
-    const sale = { ...saleData, id: saleId };
-    sales = [...sales, sale];
-    try {
-      if (sale.staff) localStorage.setItem(staffStorageKey, sale.staff);
-    } catch (error) {
-      showToast(`Staff preference could not be saved: ${error.message}`);
-    }
-    resetDraft(false);
-    const shortages = (sale.inventoryDeductions || []).filter((deduction) => deduction.shortfallQuantity > 0);
-    const shortageMessage = shortages.length
-      ? shortages.slice(0, 3).map((deduction) => deduction.missing
-        ? `${deduction.name} is missing from inventory`
-        : `${deduction.name} is short by ${deduction.shortfallQuantity} ${deduction.unit}`).join("; ")
-        + (shortages.length > 3 ? `; and ${shortages.length - 3} more` : "")
-      : "";
-    showReceipt(sale, shortageMessage);
   }
 
   function receiptText(sale) {
@@ -2197,255 +1992,6 @@ import {
     }).formatToParts(date);
     const values = Object.fromEntries(parts.map((part) => [part.type, part.value]));
     return `${values.year}-${values.month}-${values.day}`;
-  }
-
-  function makeHistoryTable(records) {
-    const table = document.createElement("table");
-    const head = document.createElement("thead");
-    const headerRow = document.createElement("tr");
-    const labels = ["Receipt", "Customer", "Owner", "Time", "Total"];
-    if (isPrimaryOwner(auth.currentUser)) labels.push("Action");
-    for (const label of labels) {
-      const th = document.createElement("th");
-      th.textContent = label;
-      if (label === "Total") th.className = "r";
-      headerRow.append(th);
-    }
-    head.append(headerRow);
-    const body = document.createElement("tbody");
-    for (const sale of [...records].reverse()) {
-      const row = document.createElement("tr");
-      const values = [
-        sale.receiptNo,
-        sale.customer,
-        sale.ownerEmail || "Main owner",
-        sale.time?.slice(0, 5) || "",
-        sale.status === "void" ? `VOID · ${formatMoney(sale.total)}` : formatMoney(sale.total)
-      ];
-      for (const value of values) {
-        const cell = document.createElement("td");
-        cell.textContent = String(value);
-        if (value === formatMoney(sale.total) || value.startsWith("VOID · ")) cell.className = "r";
-        row.append(cell);
-      }
-      if (isPrimaryOwner(auth.currentUser)) {
-        const actionCell = document.createElement("td");
-        if (sale.status !== "void") {
-          const voidButton = document.createElement("button");
-          voidButton.type = "button";
-          voidButton.className = "btn catalog-delete";
-          voidButton.textContent = "Void";
-          voidButton.addEventListener("click", () => voidSale(sale));
-          actionCell.append(voidButton);
-        } else {
-          actionCell.textContent = sale.voidReason || "Voided";
-        }
-        row.append(actionCell);
-      }
-      body.append(row);
-    }
-    table.append(head, body);
-    return table;
-  }
-
-  function selectedHistoryPeriod() {
-    const period = $("#history-period").value;
-    const value = $("#history-date-filter").value;
-    return { period, value };
-  }
-
-  async function resetAllSales() {
-    if (!auth.currentUser || !isPrimaryOwner(auth.currentUser)) {
-      showToast("Only the main owner can reset sales transactions.");
-      return;
-    }
-    if ($("#reset-sales-confirmation").value.trim() !== "RESET") {
-      showToast("Type RESET to confirm the full reset.");
-      return;
-    }
-
-    try {
-      const salesSnapshot = await getDocs(collection(db, "sales"));
-      const saleDocuments = salesSnapshot.docs;
-      for (let offset = 0; offset < saleDocuments.length; offset += 400) {
-        const batch = writeBatch(db);
-        saleDocuments.slice(offset, offset + 400).forEach((saleDocument) => {
-          batch.delete(saleDocument.ref);
-        });
-        await batch.commit();
-      }
-    } catch (error) {
-      showToast(`Sales transactions could not be reset: ${firebaseErrorMessage(error)}`);
-      return;
-    }
-
-    sales = [];
-    $("#reset-sales-confirmation").value = "";
-    updateSalesHistory();
-    showToast("All sales transactions have been reset.");
-  }
-
-  function historyDateRange(period, value) {
-    if (period === "day" && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
-      const start = new Date(`${value}T00:00:00Z`);
-      if (!Number.isFinite(start.getTime()) || start.toISOString().slice(0, 10) !== value) return null;
-      const end = new Date(start);
-      end.setUTCDate(end.getUTCDate() + 1);
-      return { start: value, end: end.toISOString().slice(0, 10) };
-    }
-    if (period === "month" && /^\d{4}-\d{2}$/.test(value)) {
-      const [year, month] = value.split("-").map(Number);
-      if (month < 1 || month > 12) return null;
-      const nextYear = month === 12 ? year + 1 : year;
-      const nextMonth = month === 12 ? 1 : month + 1;
-      return {
-        start: `${value}-01`,
-        end: `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}-01`
-      };
-    }
-    if (period === "year" && /^\d{1,4}$/.test(value)) {
-      const year = Number(value);
-      if (year < 1 || year > 9998) return null;
-      return { start: `${String(year).padStart(4, "0")}-01-01`, end: `${String(year + 1).padStart(4, "0")}-01-01` };
-    }
-    return null;
-  }
-
-  async function loadAllSales() {
-    const salesCollection = collection(db, "sales");
-    const salesQuery = isPrimaryOwner(auth.currentUser)
-      ? salesCollection
-      : query(salesCollection, where("ownerUid", "==", auth.currentUser.uid));
-    const snapshot = await getDocs(salesQuery);
-    return snapshot.docs.map((saleDocument) => ({ ...saleDocument.data(), id: saleDocument.id }));
-  }
-
-  async function loadSalesForHistoryPeriod(period, value) {
-    const range = historyDateRange(period, value);
-    if (!range) return [];
-    const filters = [
-      where("date", ">=", range.start),
-      where("date", "<", range.end)
-    ];
-    if (!isPrimaryOwner(auth.currentUser)) {
-      filters.push(where("ownerUid", "==", auth.currentUser.uid));
-    }
-    const snapshot = await getDocs(query(collection(db, "sales"), ...filters));
-    return snapshot.docs
-      .map((saleDocument) => ({ ...saleDocument.data(), id: saleDocument.id }))
-      .sort((left, right) => String(left.timestamp || "").localeCompare(String(right.timestamp || "")));
-  }
-
-  async function voidSale(sale) {
-    if (!isPrimaryOwner(auth.currentUser) || !sale.id || sale.status === "void") return;
-    const reason = window.prompt(`Why are you voiding receipt ${sale.receiptNo}?`);
-    if (reason === null) return;
-    if (!reason.trim()) {
-      showToast("Enter a reason to void this sale.");
-      return;
-    }
-    try {
-      await updateDoc(doc(db, "sales", sale.id), {
-        status: "void",
-        voidReason: reason.trim(),
-        voidedAt: serverTimestamp(),
-        voidedBy: auth.currentUser.email || ""
-      });
-      showToast(`Receipt ${sale.receiptNo} voided.`);
-      await updateSalesHistory();
-    } catch (error) {
-      showToast(`Sale could not be voided: ${firebaseErrorMessage(error)}`);
-    }
-  }
-
-  async function updateSalesHistory() {
-    const { period, value } = selectedHistoryPeriod();
-    const requestId = ++historyLoadId;
-    const body = $("#history-body");
-    body.replaceChildren();
-    const loading = document.createElement("p");
-    loading.className = "sub";
-    loading.textContent = "Loading sales...";
-    body.append(loading);
-    let records;
-    try {
-      records = await loadSalesForHistoryPeriod(period, value);
-    } catch (error) {
-      if (requestId !== historyLoadId) return;
-      body.replaceChildren();
-      const message = document.createElement("p");
-      message.className = "sub";
-      message.textContent = `Sales could not be loaded: ${firebaseErrorMessage(error)}`;
-      body.append(message);
-      return;
-    }
-    if (requestId !== historyLoadId) return;
-    sales = records;
-    const completedRecords = records.filter((sale) => sale.status !== "void");
-    const revenue = completedRecords.reduce((sum, sale) => sum + Number(sale.total || 0), 0);
-    const periodDate = period === "day" && value
-      ? new Date(`${value}T12:00:00Z`)
-      : period === "month" && value
-        ? new Date(`${value}-01T12:00:00Z`)
-        : null;
-    $("#history-date").textContent = periodDate
-      ? periodDate.toLocaleDateString(undefined, period === "day"
-        ? { timeZone: "Asia/Manila", weekday: "long", year: "numeric", month: "long", day: "numeric" }
-        : { timeZone: "Asia/Manila", year: "numeric", month: "long" })
-      : value || "";
-    body.replaceChildren();
-
-    const summary = document.createElement("div");
-    summary.className = "sumbox";
-    for (const [label, value] of [["Completed sales", String(completedRecords.length)], ["Revenue", formatMoney(revenue)]]) {
-      const tile = document.createElement("div");
-      tile.append(document.createTextNode(label));
-      const strong = document.createElement("b");
-      strong.textContent = value;
-      tile.append(strong);
-      summary.append(tile);
-    }
-    body.append(summary);
-    if (!records.length) {
-      const empty = document.createElement("p");
-      empty.className = "empty";
-      empty.textContent = value ? "No sales for this period." : "Select a period to view sales.";
-      body.append(empty);
-    } else {
-      body.append(makeHistoryTable(records));
-    }
-  }
-
-  function showTodaySales() {
-    $("#history-period").value = "day";
-    $("#history-date-filter").type = "date";
-    $("#history-date-filter").value = localDateString();
-    $("#reset-sales-button").hidden = !isPrimaryOwner(auth.currentUser);
-    elements.historyDialog.showModal();
-    updateSalesHistory();
-  }
-
-  function updateHistoryDateInput() {
-    const period = $("#history-period").value;
-    const input = $("#history-date-filter");
-    const today = localDateString();
-    if (period === "day") {
-      input.type = "date";
-      input.setAttribute("aria-label", "Select history date");
-      input.value = today;
-    } else if (period === "month") {
-      input.type = "month";
-      input.setAttribute("aria-label", "Select history month");
-      input.value = today.slice(0, 7);
-    } else {
-      input.type = "number";
-      input.setAttribute("aria-label", "Select history year");
-      input.min = "1";
-      input.max = "9998";
-      input.step = "1";
-      input.value = today.slice(0, 4);
-    }
-    updateSalesHistory();
   }
 
   function bindEvents() {
@@ -2547,6 +2093,7 @@ import {
   const historyFeature = createHistoryFeature({
     db,
     auth,
+    functions,
     formatMoney,
     localDateString,
     isPrimaryOwner,
@@ -2556,7 +2103,20 @@ import {
     showToast,
     exportSalesCsv: exportCsv
   });
-  const inventoryFeature = createInventoryFeature({ db, auth, showToast, firebaseErrorMessage, localDateString });
+  const inventoryFeature = createInventoryFeature({
+    db,
+    auth,
+    showToast,
+    firebaseErrorMessage,
+    localDateString,
+    getActiveBranchId: () => activeBranchId,
+    getBranchName: (branchId) => branchForId(branchId).name,
+    onInventoryChanged: (items, loaded = true) => {
+      sharedInventoryItems = items;
+      sharedInventoryLoaded = loaded;
+      renderCart();
+    }
+  });
   const patientsFeature = createPatientsFeature({
     db,
     auth,
@@ -2565,7 +2125,8 @@ import {
     firebaseErrorMessage,
     showToast,
     loadPatientSales: (patientId) => historyFeature.loadPatientSales(patientId),
-    loadLinkedPatientSales: () => historyFeature.loadLinkedPatientSales()
+    watchLinkedPatientSales: (onNext, onError) =>
+      historyFeature.watchLinkedPatientSales(onNext, onError)
   });
 
   function renderSidebarNavigation() {

@@ -2,6 +2,7 @@ import {
   collection,
   doc,
   getDocs,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -20,7 +21,7 @@ export function createPatientsFeature({
   firebaseErrorMessage,
   showToast,
   loadPatientSales,
-  loadLinkedPatientSales
+  watchLinkedPatientSales
 }) {
   let patientProfiles = [];
   let linkedSales = [];
@@ -30,6 +31,10 @@ export function createPatientsFeature({
   let sortColumn = "name";
   let sortDirection = 1;
   let editingPatientId = null;
+  let patientProfilesUnsubscribe = null;
+  let linkedSalesUnsubscribe = null;
+  let initialLoadPromise = null;
+  let listenerGeneration = 0;
 
   function normalizePhone(phone) {
     let digits = String(phone || "").replace(/\D/g, "");
@@ -98,37 +103,175 @@ export function createPatientsFeature({
       option.textContent = profile.phone ? `${profile.name} · ${profile.phone}` : profile.name;
       selector.append(option);
     });
-    selector.value = patientProfiles.some((profile) => profile.id === selectedId && !profile.archived)
-      ? selectedId
-      : "";
+    const selectedProfile = patientProfiles.find((profile) => profile.id === selectedId && !profile.archived);
+    selector.value = selectedProfile ? selectedProfile.id : "";
+    $("#sale-save-as-patient").disabled = Boolean(selectedProfile);
+    if (selectedProfile) {
+      $("#customer-name").value = selectedProfile.name;
+      $("#customer-phone").value = selectedProfile.phone;
+    } else if (selectedId) {
+      showToast("The selected patient profile is archived or unavailable. Review the customer details.");
+    }
+    renderCheckoutPatientSuggestions();
   }
 
-  async function loadPatientProfiles() {
-    if (!auth.currentUser) return;
-    const [profilesSnapshot, sales] = await Promise.all([
-      getDocs(collection(db, "patientProfiles")),
-      loadLinkedPatientSales()
-    ]);
-    const records = profilesSnapshot.docs.map((profile) => ({ ...profile.data(), id: profile.id }));
-    const invalidCount = records.filter((profile) =>
-      typeof profile.name !== "string" || typeof profile.phone !== "string"
-    ).length;
-    patientProfiles = records
-      .filter((profile) => typeof profile.name === "string" && typeof profile.phone === "string")
-      .map((profile) => ({
-        ...profile,
-        normalizedPhone: profile.normalizedPhone || normalizePhone(profile.phone),
-        archived: profile.archived === true
-      }))
-      .sort((left, right) => left.name.localeCompare(right.name));
-    linkedSales = sales;
+  function hideCheckoutPatientSuggestions() {
+    const suggestions = $("#patient-checkout-suggestions");
+    suggestions.hidden = true;
+    suggestions.replaceChildren();
+  }
+
+  function selectCheckoutPatient(profile) {
+    $("#sale-patient").value = profile.id;
+    $("#customer-name").value = profile.name;
+    $("#customer-phone").value = profile.phone;
+    $("#sale-save-as-patient").checked = false;
+    $("#sale-save-as-patient").disabled = true;
+    hideCheckoutPatientSuggestions();
+  }
+
+  function renderCheckoutPatientSuggestions() {
+    const suggestions = $("#patient-checkout-suggestions");
+    if (!suggestions) return;
+    const nameSearch = $("#customer-name").value.trim().toLocaleLowerCase();
+    const phoneSearch = normalizePhone($("#customer-phone").value);
+    if (!nameSearch && !phoneSearch) {
+      hideCheckoutPatientSuggestions();
+      return;
+    }
+    const matches = patientProfiles
+      .filter((profile) => !profile.archived && (
+        (nameSearch && profile.name.toLocaleLowerCase().includes(nameSearch))
+        || (phoneSearch && (profile.normalizedPhone || normalizePhone(profile.phone)).includes(phoneSearch))
+      ))
+      .slice(0, 6);
+    suggestions.replaceChildren();
+    matches.forEach((profile) => {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.setAttribute("role", "option");
+      option.textContent = profile.phone ? `${profile.name} · ${profile.phone}` : profile.name;
+      option.addEventListener("click", () => selectCheckoutPatient(profile));
+      suggestions.append(option);
+    });
+    suggestions.hidden = matches.length === 0;
+  }
+
+  function handleCheckoutPatientInput(event) {
+    if ($("#sale-patient").value) $("#sale-patient").value = "";
+    $("#sale-save-as-patient").disabled = false;
+    if (event.currentTarget.id === "customer-phone") {
+      const normalizedPhone = normalizePhone(event.currentTarget.value);
+      if (normalizedPhone.length >= 7) {
+        const exactMatches = patientProfiles.filter((profile) =>
+          !profile.archived
+          && (profile.normalizedPhone || normalizePhone(profile.phone)) === normalizedPhone
+        );
+        if (exactMatches.length === 1) {
+          selectCheckoutPatient(exactMatches[0]);
+          return;
+        }
+      }
+    }
+    renderCheckoutPatientSuggestions();
+  }
+
+  function createCheckoutPatientDraft() {
+    const patientId = $("#sale-patient").value;
+    if (!$("#sale-save-as-patient").checked || patientId) {
+      return { patientId, profile: null };
+    }
+    const name = $("#customer-name").value.trim();
+    const phone = $("#customer-phone").value.trim();
+    if (!name || name.length > 120 || phone.length > 40) {
+      return { error: "Enter a valid customer name and phone before saving a new patient profile." };
+    }
+    const normalizedPhone = normalizePhone(phone);
+    if (normalizedPhone && patientProfiles.some((profile) =>
+      !profile.archived
+      && (profile.normalizedPhone || normalizePhone(profile.phone)) === normalizedPhone
+    )) {
+      return { error: "A patient profile already uses this phone. Select it from the suggestions instead." };
+    }
+    return {
+      patientId: "",
+      newPatient: { name, phone }
+    };
+  }
+
+  function stopListening() {
+    listenerGeneration += 1;
+    if (patientProfilesUnsubscribe) patientProfilesUnsubscribe();
+    if (linkedSalesUnsubscribe) linkedSalesUnsubscribe();
+    patientProfilesUnsubscribe = null;
+    linkedSalesUnsubscribe = null;
+    initialLoadPromise = null;
+  }
+
+  function renderPatientData() {
     buildSalesSummary();
     renderPatientSelector();
     renderPatientList();
     renderPatientDetail();
-    if (invalidCount) {
-      showToast(`${invalidCount} invalid patient profile${invalidCount === 1 ? " was" : "s were"} skipped.`);
+  }
+
+  function loadPatientProfiles() {
+    if (!auth.currentUser) return Promise.resolve();
+    if (patientProfilesUnsubscribe && linkedSalesUnsubscribe) {
+      return initialLoadPromise || Promise.resolve();
     }
+    const generation = ++listenerGeneration;
+    let profilesReady = false;
+    let salesReady = false;
+    let settled = false;
+    initialLoadPromise = new Promise((resolve, reject) => {
+      const finish = () => {
+        if (profilesReady && salesReady && !settled) {
+          settled = true;
+          resolve();
+        }
+      };
+      const fail = (error) => {
+        if (generation !== listenerGeneration) return;
+        if (!settled) {
+          settled = true;
+          stopListening();
+          reject(error);
+          return;
+        }
+        stopListening();
+        showToast(`Patient data updates stopped: ${firebaseErrorMessage(error)}`);
+      };
+      patientProfilesUnsubscribe = onSnapshot(collection(db, "patientProfiles"), (snapshot) => {
+        if (generation !== listenerGeneration) return;
+        const records = snapshot.docs.map((profile) => ({ ...profile.data(), id: profile.id }));
+        const invalidCount = records.filter((profile) =>
+          typeof profile.name !== "string" || typeof profile.phone !== "string"
+        ).length;
+        patientProfiles = records
+          .filter((profile) => typeof profile.name === "string" && typeof profile.phone === "string")
+          .map((profile) => ({
+            ...profile,
+            normalizedPhone: profile.normalizedPhone || normalizePhone(profile.phone),
+            archived: profile.archived === true
+          }))
+          .sort((left, right) => left.name.localeCompare(right.name));
+        renderPatientData();
+        profilesReady = true;
+        if (invalidCount) {
+          showToast(`${invalidCount} invalid patient profile${invalidCount === 1 ? " was" : "s were"} skipped.`);
+        }
+        finish();
+      }, fail);
+      linkedSalesUnsubscribe = watchLinkedPatientSales((sales) => {
+        if (generation !== listenerGeneration) return;
+        linkedSales = sales;
+        renderPatientData();
+        salesReady = true;
+        finish();
+      }, fail);
+    });
+    return initialLoadPromise;
   }
 
   function renderBranchFilter() {
@@ -633,13 +776,10 @@ export function createPatientsFeature({
         candidate.id === $("#sale-patient").value && !candidate.archived
       );
       if (!profile) return;
-      $("#customer-name").value = profile.name;
-      $("#customer-phone").value = profile.phone;
+      selectCheckoutPatient(profile);
     });
     for (const input of [$("#customer-name"), $("#customer-phone")]) {
-      input.addEventListener("input", () => {
-        if ($("#sale-patient").value) $("#sale-patient").value = "";
-      });
+      input.addEventListener("input", handleCheckoutPatientInput);
     }
   }
 
@@ -658,6 +798,7 @@ export function createPatientsFeature({
   }
 
   function clear() {
+    stopListening();
     patientProfiles = [];
     linkedSales = [];
     salesByPatient = new Map();
@@ -673,6 +814,7 @@ export function createPatientsFeature({
   return {
     bindEvents,
     clear,
+    createCheckoutPatientDraft,
     getSelectedPatientId: () => $("#sale-patient").value,
     loadPatientProfiles,
     open

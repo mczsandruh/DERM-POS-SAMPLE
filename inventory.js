@@ -1,31 +1,78 @@
+import { createInventoryLogRecord } from "./inventory-log.mjs";
 import {
   collection,
-  deleteDoc,
   doc,
   getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  runTransaction,
   serverTimestamp,
-  setDoc,
-  updateDoc
 } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js";
 
 const $ = (selector) => document.querySelector(selector);
 
-export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessage, localDateString }) {
+export function createInventoryFeature({
+  db,
+  auth,
+  showToast,
+  firebaseErrorMessage,
+  localDateString,
+  onInventoryChanged = () => {},
+  getActiveBranchId,
+  getBranchName
+}) {
   let inventoryItems = [];
   let editingInventoryId = null;
+  let editingInventoryOriginalQuantity = null;
+  let inventoryUnsubscribe = null;
+  let inventoryLoadPromise = null;
+  let inventoryListenerGeneration = 0;
 
-  async function loadInventoryItems() {
-    if (!auth.currentUser) return;
-    const snapshot = await getDocs(collection(db, "inventoryItems"));
-    inventoryItems = snapshot.docs
-      .map((item) => ({ ...item.data(), id: item.id }))
-      .filter((item) => typeof item.name === "string" && Number.isSafeInteger(item.quantity))
-      .sort((left, right) => left.name.localeCompare(right.name));
-    renderInventoryList();
+  function loadInventoryItems() {
+    if (!auth.currentUser) return Promise.resolve();
+    if (inventoryUnsubscribe) return inventoryLoadPromise || Promise.resolve();
+    const generation = ++inventoryListenerGeneration;
+    inventoryLoadPromise = new Promise((resolve, reject) => {
+      let firstSnapshot = true;
+      const handleError = (error) => {
+        if (generation !== inventoryListenerGeneration) return;
+        if (firstSnapshot) {
+          stopInventoryListener();
+          reject(error);
+          return;
+        }
+        stopInventoryListener();
+        showToast(`Inventory updates stopped: ${firebaseErrorMessage(error)}`);
+      };
+      inventoryUnsubscribe = onSnapshot(collection(db, "inventoryItems"), (snapshot) => {
+        if (generation !== inventoryListenerGeneration) return;
+        inventoryItems = snapshot.docs
+          .map((item) => ({ ...item.data(), id: item.id }))
+          .filter((item) => typeof item.name === "string" && Number.isSafeInteger(item.quantity))
+          .sort((left, right) => left.name.localeCompare(right.name));
+        renderInventoryList();
+        onInventoryChanged(inventoryItems);
+        if (firstSnapshot) {
+          firstSnapshot = false;
+          resolve();
+        }
+      }, handleError);
+    });
+    return inventoryLoadPromise;
+  }
+
+  function stopInventoryListener() {
+    inventoryListenerGeneration += 1;
+    if (inventoryUnsubscribe) inventoryUnsubscribe();
+    inventoryUnsubscribe = null;
+    inventoryLoadPromise = null;
   }
 
   function showInventoryForm(item = null) {
     editingInventoryId = item?.id || null;
+    editingInventoryOriginalQuantity = item ? item.quantity : null;
     $("#inventory-form-title").textContent = item ? "Edit inventory item" : "Add inventory item";
     $("#inventory-name").value = item?.name || "";
     $("#inventory-unit").value = item?.unit || "pcs";
@@ -40,6 +87,7 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
 
   function hideInventoryForm() {
     editingInventoryId = null;
+    editingInventoryOriginalQuantity = null;
     $("#inventory-form").reset();
     $("#inventory-form").hidden = true;
     $("#new-inventory-button").hidden = false;
@@ -136,6 +184,10 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
       return;
     }
     const existing = inventoryItems.find((item) => item.id === editingInventoryId);
+    if (editingInventoryId && !existing) {
+      showToast("This inventory item changed or was removed elsewhere. Refresh the list before editing it.");
+      return;
+    }
     const itemRef = existing
       ? doc(db, "inventoryItems", existing.id)
       : doc(collection(db, "inventoryItems"));
@@ -148,8 +200,65 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
         lowStockAt,
         updatedAt: serverTimestamp()
       };
-      if (existing) await updateDoc(itemRef, itemData);
-      else await setDoc(itemRef, { ...itemData, createdAt: serverTimestamp() });
+      if (existing) {
+        let stockConflict = false;
+        const logRef = quantity !== existing.quantity
+          ? doc(collection(db, "inventoryLogs"))
+          : null;
+        await runTransaction(db, async (transaction) => {
+          const currentSnapshot = await transaction.get(itemRef);
+          if (!currentSnapshot.exists()) {
+            stockConflict = true;
+            return;
+          }
+          if (currentSnapshot.data().quantity !== editingInventoryOriginalQuantity) {
+            stockConflict = true;
+            return;
+          }
+          transaction.update(itemRef, itemData);
+          if (logRef && currentSnapshot.data().quantity !== quantity) {
+            transaction.set(logRef, createInventoryLogRecord({
+              ownerUid: auth.currentUser.uid,
+              actorUid: auth.currentUser.uid,
+              actorEmail: auth.currentUser.email || "",
+              inventoryItemId: itemRef.id,
+              name,
+              unit,
+              beforeQuantity: currentSnapshot.data().quantity,
+              afterQuantity: quantity,
+              reason: "manual_adjustment",
+              branchId: getActiveBranchId(),
+              branchName: getBranchName(getActiveBranchId()),
+              timestamp: serverTimestamp()
+            }));
+          }
+        });
+        if (stockConflict) {
+          showToast("Stock changed elsewhere while this form was open. Review the latest quantity and try again.");
+          return;
+        }
+      } else {
+        const logRef = quantity > 0 ? doc(collection(db, "inventoryLogs")) : null;
+        await runTransaction(db, async (transaction) => {
+          transaction.set(itemRef, { ...itemData, createdAt: serverTimestamp() });
+          if (logRef) {
+            transaction.set(logRef, createInventoryLogRecord({
+              ownerUid: auth.currentUser.uid,
+              actorUid: auth.currentUser.uid,
+              actorEmail: auth.currentUser.email || "",
+              inventoryItemId: itemRef.id,
+              name,
+              unit,
+              beforeQuantity: 0,
+              afterQuantity: quantity,
+              reason: "initial_stock",
+              branchId: getActiveBranchId(),
+              branchName: getBranchName(getActiveBranchId()),
+              timestamp: serverTimestamp()
+            }));
+          }
+        });
+      }
     } catch (error) {
       showToast(`Inventory item could not be saved: ${firebaseErrorMessage(error)}`);
       return;
@@ -158,20 +267,51 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
     inventoryItems = [...inventoryItems.filter((item) => item.id !== savedItem.id), savedItem]
       .sort((left, right) => left.name.localeCompare(right.name));
     renderInventoryList();
+    onInventoryChanged(inventoryItems);
     hideInventoryForm();
     showToast(existing ? "Inventory item updated." : "Inventory item created.");
   }
 
   async function deleteInventoryItem(item) {
     if (!window.confirm(`Delete "${item.name}" from inventory?`)) return;
+    let itemMissing = false;
     try {
-      await deleteDoc(doc(db, "inventoryItems", item.id));
+      const itemRef = doc(db, "inventoryItems", item.id);
+      const logRef = doc(collection(db, "inventoryLogs"));
+      await runTransaction(db, async (transaction) => {
+        const itemSnapshot = await transaction.get(itemRef);
+        if (!itemSnapshot.exists()) {
+          itemMissing = true;
+          return;
+        }
+        const currentItem = itemSnapshot.data();
+        transaction.delete(itemRef);
+        transaction.set(logRef, createInventoryLogRecord({
+          ownerUid: auth.currentUser.uid,
+          actorUid: auth.currentUser.uid,
+          actorEmail: auth.currentUser.email || "",
+          inventoryItemId: itemRef.id,
+          name: currentItem.name,
+          unit: currentItem.unit,
+          beforeQuantity: currentItem.quantity,
+          afterQuantity: 0,
+          reason: "inventory_deleted",
+          branchId: getActiveBranchId(),
+          branchName: getBranchName(getActiveBranchId()),
+          timestamp: serverTimestamp()
+        }));
+      });
     } catch (error) {
       showToast(`Inventory item could not be deleted: ${firebaseErrorMessage(error)}`);
       return;
     }
+    if (itemMissing) {
+      showToast("This inventory item was already removed elsewhere. Refresh the list.");
+      return;
+    }
     inventoryItems = inventoryItems.filter((candidate) => candidate.id !== item.id);
     renderInventoryList();
+    onInventoryChanged(inventoryItems);
     showToast("Inventory item deleted.");
   }
 
@@ -225,9 +365,96 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
     }
   }
 
+  function formatAuditTime(timestamp) {
+    if (!timestamp || typeof timestamp.toDate !== "function") return "Unknown time";
+    return timestamp.toDate().toLocaleString();
+  }
+
+  function renderInventoryAudit(records) {
+    const list = $("#inventory-audit-list");
+    list.replaceChildren();
+    if (!records.length) {
+      const empty = document.createElement("p");
+      empty.className = "inventory-empty";
+      empty.textContent = "No stock activity has been recorded yet.";
+      list.append(empty);
+      return;
+    }
+    const reasonLabels = {
+      sale: "Sale deduction",
+      void: "Void restoration",
+      manual_adjustment: "Manual adjustment",
+      initial_stock: "Initial stock",
+      inventory_deleted: "Item removed"
+    };
+    const table = document.createElement("table");
+    table.className = "inventory-table";
+    const head = document.createElement("thead");
+    const header = document.createElement("tr");
+    ["When", "Item", "Change", "Reason", "Branch", "Receipt", "By"].forEach((label) => {
+      const cell = document.createElement("th");
+      cell.scope = "col";
+      cell.textContent = label;
+      header.append(cell);
+    });
+    head.append(header);
+    const body = document.createElement("tbody");
+    records.forEach((record) => {
+      const row = document.createElement("tr");
+      const values = [
+        formatAuditTime(record.timestamp),
+        record.name || "Unknown item",
+        record.changeQuantity > 0
+          ? `+${record.changeQuantity} ${record.unit || ""}`.trim()
+          : record.changeQuantity < 0
+            ? `${record.changeQuantity} ${record.unit || ""}`.trim()
+            : "Removed",
+        reasonLabels[record.reason] || record.reason || "Unknown",
+        record.branchName || "Unassigned / legacy",
+        record.receiptNo || "—",
+        record.actorEmail || "Unknown"
+      ];
+      values.forEach((value) => {
+        const cell = document.createElement("td");
+        cell.textContent = String(value);
+        row.append(cell);
+      });
+      body.append(row);
+    });
+    table.append(head, body);
+    list.append(table);
+  }
+
+  async function showInventoryAudit() {
+    const dialog = $("#inventory-audit-dialog");
+    const list = $("#inventory-audit-list");
+    dialog.showModal();
+    list.replaceChildren();
+    const loading = document.createElement("p");
+    loading.className = "sub";
+    loading.textContent = "Loading stock activity...";
+    list.append(loading);
+    try {
+      const snapshot = await getDocs(query(
+        collection(db, "inventoryLogs"),
+        orderBy("timestamp", "desc"),
+        limit(100)
+      ));
+      renderInventoryAudit(snapshot.docs.map((entry) => entry.data()));
+    } catch (error) {
+      list.replaceChildren();
+      const message = document.createElement("p");
+      message.className = "sub";
+      message.textContent = `Stock activity could not be loaded: ${firebaseErrorMessage(error)}`;
+      list.append(message);
+    }
+  }
+
   function clear() {
+    stopInventoryListener();
     inventoryItems = [];
     renderInventoryList();
+    onInventoryChanged(inventoryItems, false);
   }
 
   function bindEvents() {
@@ -237,6 +464,7 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
     $("#inventory-search").addEventListener("input", renderInventoryList);
     $("#inventory-status-filter").addEventListener("change", renderInventoryList);
     $("#inventory-export-button").addEventListener("click", exportInventory);
+    $("#inventory-audit-button").addEventListener("click", showInventoryAudit);
   }
 
   return { bindEvents, clear, loadInventoryItems, open };

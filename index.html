@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#F0F8FF">
   <link rel="manifest" href="./manifest.webmanifest">
   <title>Derm Estetika POS</title>
-  <link rel="stylesheet" href="./derm-estetika-pos.css?v=25">
-  <script type="module" src="./app.js?v=39"></script>
+  <link rel="stylesheet" href="./derm-estetika-pos.css?v=4818ebf6c1b6">
+  <script type="module" src="./app.js?v=a1d317385f15"></script>
 </head>
 <body>
   <section class="auth-screen" id="auth-screen">
@@ -101,13 +101,18 @@
               <option value="">Walk-in / no linked profile</option>
             </select>
           </label>
-          <input class="full" id="customer-name" type="text" placeholder="Customer name" aria-label="Customer name" autocomplete="name">
+          <input class="full" id="customer-name" type="text" maxlength="120" placeholder="Customer name" aria-label="Customer name" autocomplete="name">
           <label class="date-field full" for="sale-date">
             <span>Sale date</span>
             <input id="sale-date" type="date">
           </label>
           <input id="staff-name" type="text" placeholder="Staff / therapist" aria-label="Staff or therapist" autocomplete="off">
-          <input id="customer-phone" type="tel" placeholder="Phone" aria-label="Customer phone" autocomplete="tel">
+          <input id="customer-phone" type="tel" maxlength="40" placeholder="Phone" aria-label="Customer phone" autocomplete="tel">
+          <div class="full patient-checkout-suggestions" id="patient-checkout-suggestions" role="listbox" aria-label="Matching patient profiles" hidden></div>
+          <label class="full patient-save-checkbox" for="sale-save-as-patient">
+            <input id="sale-save-as-patient" type="checkbox">
+            <span>Save as a new patient profile</span>
+          </label>
           <input class="full" id="sale-notes" type="text" placeholder="Notes" aria-label="Sale notes" autocomplete="off">
         </div>
       </div>
@@ -416,7 +421,10 @@
         <h1 id="inventory-title">Inventory</h1>
         <p class="sub">Review and manage the shared stock pool used by both branches.</p>
       </div>
-      <button class="btn p inventory-add-button" id="new-inventory-button" type="button">+ Add new item</button>
+      <div class="inventory-header-actions">
+        <button class="btn" id="inventory-audit-button" type="button">Stock activity</button>
+        <button class="btn p inventory-add-button" id="new-inventory-button" type="button">+ Add new item</button>
+      </div>
     </header>
     <div class="inventory-toolbar" id="inventory-toolbar">
       <label class="inventory-search-label" for="inventory-search">Search
@@ -453,6 +461,16 @@
     </form>
     <div id="inventory-list" class="inventory-table-container" aria-live="polite"></div>
   </section>
+  <dialog id="inventory-audit-dialog" aria-labelledby="inventory-audit-title">
+    <div class="mb">
+      <h3 id="inventory-audit-title">Stock activity</h3>
+      <p class="sub">Latest inventory changes across both branches.</p>
+      <div id="inventory-audit-list" class="inventory-table-container" aria-live="polite"></div>
+      <div class="mf">
+        <button class="btn p" data-close-dialog="inventory-audit-dialog" type="button">Done</button>
+      </div>
+    </div>
+  </dialog>
     </div>
   </div>
 

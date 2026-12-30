@@ -1,5 +1,6 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-app.js";
 import { getAuth } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-auth.js";
+import { getFunctions } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-functions.js";
 import {
   initializeFirestore,
   persistentLocalCache
@@ -18,6 +19,7 @@ const firebaseConfig = {
 export const primaryOwnerEmail = "dermestetika.pos@gmail.com";
 export const firebaseApp = initializeApp(firebaseConfig);
 export const auth = getAuth(firebaseApp);
+export const functions = getFunctions(firebaseApp, "asia-southeast1");
 export const db = initializeFirestore(firebaseApp, { localCache: persistentLocalCache() });
 
 export function isPrimaryOwner(user) {

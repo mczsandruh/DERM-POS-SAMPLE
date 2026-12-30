@@ -747,6 +747,52 @@ header .sp {
   border-right: 1px solid var(--blue-border);
 }
 
+.patient-checkout-suggestions {
+  display: grid;
+  gap: 4px;
+  padding: 6px;
+  border-bottom: 1px solid var(--blue-border);
+  background: var(--white);
+}
+
+.patient-checkout-suggestions[hidden] {
+  display: none;
+}
+
+.patient-checkout-suggestions button {
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--blue-border);
+  border-radius: 8px;
+  background: var(--ice);
+  color: var(--charcoal);
+  font-size: 12px;
+  text-align: left;
+}
+
+.patient-save-checkbox {
+  display: flex;
+  min-height: 38px;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--blue-border);
+  background: var(--white);
+  color: var(--cool-gray);
+  font-size: 12px;
+}
+
+.patient-save-checkbox input {
+  width: 16px;
+  min-width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--blue-ink);
+}
+
 .fields input:last-child {
   border-bottom: 0;
 }
@@ -801,6 +847,22 @@ header .sp {
 
 .line:last-child {
   border-bottom: 0;
+}
+
+.cart-stock-warning {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid #e8c48a;
+  border-radius: 12px;
+  background: #fff8eb;
+  color: #795116;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.cart-stock-warning ul {
+  margin: 5px 0 0;
+  padding-left: 18px;
 }
 
 .line .t {
@@ -1141,6 +1203,14 @@ dialog[open] {
   margin-top: 4px;
   color: var(--cool-gray);
   font-size: 12px;
+}
+
+.inventory-header-actions {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
 }
 
 .inventory-add-button {
@@ -2906,6 +2976,10 @@ th.r {
   .inventory-page-header {
     align-items: flex-start;
     padding: 16px 14px;
+  }
+
+  .inventory-header-actions {
+    gap: 6px;
   }
 
   .inventory-page-header h1 {

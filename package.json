@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare:assets": "node scripts/update-asset-versions.mjs",
+    "deploy:hosting": "npm run prepare:assets && firebase deploy --only hosting",
     "test:functions": "npm --prefix functions test",
     "test:rules": "firebase emulators:exec --project demo-derm-estetika-pos-security --only firestore \"node --test tests/firestore.rules.test.mjs\""
   },
