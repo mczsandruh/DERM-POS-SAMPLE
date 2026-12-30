@@ -6,13 +6,13 @@ import {
 } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyAo9iob5_JMr2jPr65PhutHLKbHTOjRrr8",
-  authDomain: "derm-pos-sample.firebaseapp.com",
-  projectId: "derm-pos-sample",
-  storageBucket: "derm-pos-sample.firebasestorage.app",
-  messagingSenderId: "1034358673914",
-  appId: "1:1034358673914:web:348a1e06bfd0a2c4a79443",
-  measurementId: "G-6Q08ZPYKNL"
+  apiKey: "AIzaSyBweDPjYwUoN4Mj0c7dmhUv7pGfKgW-q9k",
+  authDomain: "dermestetikatrial.firebaseapp.com",
+  projectId: "dermestetikatrial",
+  storageBucket: "dermestetikatrial.firebasestorage.app",
+  messagingSenderId: "929450370298",
+  appId: "1:929450370298:web:b9f329f00da945eb335543",
+  measurementId: "G-L3Q9TZX7S4"
 };
 
 export const primaryOwnerEmail = "dermestetika.pos@gmail.com";

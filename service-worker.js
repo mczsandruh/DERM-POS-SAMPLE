@@ -1,4 +1,4 @@
-const CACHE_NAME = "derm-estetika-pos-v14";
+const CACHE_NAME = "derm-estetika-pos-v15";
 const APP_ASSETS = [
   "./",
   "./index.html",

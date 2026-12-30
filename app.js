@@ -673,6 +673,11 @@ import {
   }
 
   function firebaseErrorMessage(error) {
+    if (error.code === "auth/invalid-api-key"
+      || error.code?.includes("api-key-not-valid")
+      || error.code === "auth/api-key-not-valid.-please-pass-a-valid-api-key") {
+      return "Firebase Authentication is not configured with a valid Web API key. Replace apiKey in firebase.js with the Web API key from Firebase Console, then redeploy.";
+    }
     if (error.code === "permission-denied") {
       return "Firestore blocked access. Deploy the provided Firestore security rules, then try again.";
     }

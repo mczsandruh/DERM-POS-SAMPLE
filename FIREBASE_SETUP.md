@@ -30,7 +30,7 @@ firebase login
 firebase deploy --only firestore,hosting
 ```
 
-The default site URL is `https://dermnn-179d2.web.app`. Hosting excludes Markdown, CSV, and JSON files and applies a content security policy and other security headers. On the sign-in page, choose **Create owner account**, enter a password, verify the owner email using the emailed link, then sign in. Use **Lock** when finished on a shared device; the app also signs out after 15 minutes without interaction.
+The default site URL is `https://dermestetikatrial.firebaseapp.com` or `https://dermestetikatrial.web.app`. Hosting excludes Markdown, CSV, and JSON files and applies a content security policy and other security headers. If sign-in reports `API_KEY_INVALID`, open **Project settings → General → Your apps → Web app** in Firebase Console, copy the exact `apiKey` value, and replace `apiKey` in `firebase.js` before redeploying. On the sign-in page, choose **Create owner account**, enter a password, verify the owner email using the emailed link, then sign in. Use **Lock** when finished on a shared device; the app also signs out after 15 minutes without interaction.
 
 The web app and Android app cache Firestore data locally. This can make previously loaded data available offline, but completing a sale still requires a connection because receipt numbers are allocated with a Firestore transaction. Do not treat cached data as an offline sale queue. History queries sales only when opened; the shared catalog updates live in both clients.
 
