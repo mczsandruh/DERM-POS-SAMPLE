@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#F0F8FF">
   <link rel="manifest" href="./manifest.webmanifest">
   <title>Derm Estetika POS</title>
-  <link rel="stylesheet" href="./derm-estetika-pos.css?v=23">
-  <script type="module" src="./app.js?v=37"></script>
+  <link rel="stylesheet" href="./derm-estetika-pos.css?v=24">
+  <script type="module" src="./app.js?v=38"></script>
 </head>
 <body>
   <section class="auth-screen" id="auth-screen">
@@ -29,7 +29,14 @@
     <aside class="app-sidebar" aria-label="Main navigation">
       <div class="sidebar-brand">
         <span class="sidebar-brand-mark" aria-hidden="true">DE</span>
-        <span><strong>Derm Estetika</strong><small>Face and Body Center</small></span>
+        <span><strong>Derm Estetika</strong><small>Multi-branch POS</small></span>
+      </div>
+      <div class="branch-switcher">
+        <label for="branch-selector">POS branch</label>
+        <select id="branch-selector">
+          <option value="prime">DERM ESTETIKA PRIME</option>
+          <option value="face-body-center">DERM ESTETIKA FACE AND BODY CENTER</option>
+        </select>
       </div>
       <div class="sidebar-navigation">
         <p class="sidebar-label">WORKSPACE</p>
@@ -66,7 +73,7 @@
       <header class="register-header">
         <div>
           <h1>Point of sale</h1>
-          <p>Choose a service and build the current sale.</p>
+          <p id="register-branch-label">DERM ESTETIKA PRIME · Choose a service and build the current sale.</p>
         </div>
       </header>
 
@@ -157,8 +164,14 @@
   <dialog id="history-dialog" aria-labelledby="history-dialog-title">
     <div class="mb">
       <h3 id="history-dialog-title">Sales history</h3>
-      <p class="sub">Completed transactions are saved to your owner account.</p>
+      <p class="sub">Sales are grouped by branch. Older records stay under Unassigned / legacy.</p>
       <div class="history-filter">
+        <label for="history-branch-filter">Branch</label>
+        <select id="history-branch-filter">
+          <option value="active">Current branch — DERM ESTETIKA PRIME</option>
+          <option value="unassigned">Unassigned / legacy</option>
+          <option value="all">All branches</option>
+        </select>
         <label for="history-period">View by</label>
         <select id="history-period">
           <option value="day">Daily</option>
@@ -391,6 +404,50 @@
       </aside>
     </div>
   </section>
+  <section id="inventory-page" class="inventory-page" hidden aria-labelledby="inventory-title">
+    <header class="inventory-page-header">
+      <div>
+        <p class="inventory-eyebrow">STOCK MANAGEMENT</p>
+        <h1 id="inventory-title">Inventory</h1>
+        <p class="sub">Review and manage the shared stock pool used by both branches.</p>
+      </div>
+      <button class="btn p inventory-add-button" id="new-inventory-button" type="button">+ Add new item</button>
+    </header>
+    <div class="inventory-toolbar" id="inventory-toolbar">
+      <label class="inventory-search-label" for="inventory-search">Search
+        <input id="inventory-search" type="search" placeholder="Search inventory items" autocomplete="off">
+      </label>
+      <label class="inventory-status-label" for="inventory-status-filter">Stock status
+        <select id="inventory-status-filter">
+          <option value="all">All stock</option>
+          <option value="low">Low stock</option>
+          <option value="in-stock">In stock</option>
+        </select>
+      </label>
+      <p class="inventory-result-count" id="inventory-result-count" aria-live="polite">Showing 0 items</p>
+      <button class="btn inventory-export-button" id="inventory-export-button" type="button">Export CSV</button>
+    </div>
+    <form id="inventory-form" class="inventory-form" hidden>
+      <h2 id="inventory-form-title">Add inventory item</h2>
+      <label class="catalog-field" for="inventory-name">Item name
+        <input id="inventory-name" type="text" maxlength="120" required>
+      </label>
+      <label class="catalog-field" for="inventory-unit">Unit (e.g. pcs, mL, box)
+        <input id="inventory-unit" type="text" maxlength="24" required>
+      </label>
+      <label class="catalog-field" for="inventory-quantity">Quantity in stock
+        <input id="inventory-quantity" type="number" min="0" step="1" required>
+      </label>
+      <label class="catalog-field" for="inventory-low-stock">Low-stock warning at
+        <input id="inventory-low-stock" type="number" min="0" step="1" required>
+      </label>
+      <div class="mf">
+        <button class="btn" id="cancel-inventory-edit-button" type="button">Cancel</button>
+        <button class="btn p" type="submit">Save item</button>
+      </div>
+    </form>
+    <div id="inventory-list" class="inventory-table-container" aria-live="polite"></div>
+  </section>
     </div>
   </div>
 
@@ -478,53 +535,6 @@
       </main>
     </div>
   </section>
-
-  <dialog id="inventory-dialog" aria-labelledby="inventory-title">
-    <div class="mb inventory-dialog-content">
-      <div class="inventory-dialog-heading">
-        <div>
-          <h3 id="inventory-title">Inventory</h3>
-          <p class="sub">Track stock quantities and low-stock levels for this owner account.</p>
-        </div>
-        <button class="btn p" id="new-inventory-button" type="button">Add item</button>
-      </div>
-      <form id="inventory-form" hidden>
-        <label class="catalog-field" for="inventory-name">Item name
-          <input id="inventory-name" type="text" maxlength="120" required>
-        </label>
-        <label class="catalog-field" for="inventory-unit">Unit (e.g. pcs, mL, box)
-          <input id="inventory-unit" type="text" maxlength="24" required>
-        </label>
-        <label class="catalog-field" for="inventory-quantity">Quantity in stock
-          <input id="inventory-quantity" type="number" min="0" step="1" required>
-        </label>
-        <label class="catalog-field" for="inventory-low-stock">Low-stock warning at
-          <input id="inventory-low-stock" type="number" min="0" step="1" required>
-        </label>
-        <div class="mf">
-          <button class="btn" id="cancel-inventory-edit-button" type="button">Cancel</button>
-          <button class="btn p" type="submit">Save item</button>
-        </div>
-      </form>
-      <div class="inventory-toolbar">
-        <span id="inventory-result-count" class="sub" aria-live="polite">0 items</span>
-        <label class="inventory-search-label" for="inventory-search">Search items
-          <input id="inventory-search" type="search" placeholder="Search inventory" autocomplete="off">
-        </label>
-        <label class="inventory-status-label" for="inventory-status-filter">Stock status
-          <select id="inventory-status-filter">
-            <option value="all">All stock</option>
-            <option value="low">Low stock</option>
-            <option value="in-stock">In stock</option>
-          </select>
-        </label>
-      </div>
-      <div id="inventory-list" class="inventory-table-container" aria-live="polite"></div>
-      <div class="mf">
-        <button class="btn p" data-close-dialog="inventory-dialog" type="button">Done</button>
-      </div>
-    </div>
-  </dialog>
 
   <section id="receipt" aria-hidden="true"><pre id="print-receipt"></pre></section>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

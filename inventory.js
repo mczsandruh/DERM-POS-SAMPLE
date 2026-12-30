@@ -3,25 +3,20 @@ import {
   deleteDoc,
   doc,
   getDocs,
-  query,
   serverTimestamp,
   setDoc,
-  updateDoc,
-  where
+  updateDoc
 } from "https://www.gstatic.com/firebasejs/12.7.0/firebase-firestore.js";
 
 const $ = (selector) => document.querySelector(selector);
 
-export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessage }) {
+export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessage, localDateString }) {
   let inventoryItems = [];
   let editingInventoryId = null;
 
   async function loadInventoryItems() {
     if (!auth.currentUser) return;
-    const snapshot = await getDocs(query(
-      collection(db, "inventoryItems"),
-      where("ownerUid", "==", auth.currentUser.uid)
-    ));
+    const snapshot = await getDocs(collection(db, "inventoryItems"));
     inventoryItems = snapshot.docs
       .map((item) => ({ ...item.data(), id: item.id }))
       .filter((item) => typeof item.name === "string" && Number.isSafeInteger(item.quantity))
@@ -31,12 +26,14 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
 
   function showInventoryForm(item = null) {
     editingInventoryId = item?.id || null;
+    $("#inventory-form-title").textContent = item ? "Edit inventory item" : "Add inventory item";
     $("#inventory-name").value = item?.name || "";
     $("#inventory-unit").value = item?.unit || "pcs";
     $("#inventory-quantity").value = item ? String(item.quantity) : "0";
     $("#inventory-low-stock").value = item ? String(item.lowStockAt) : "0";
     $("#inventory-form").hidden = false;
     $("#new-inventory-button").hidden = true;
+    $("#inventory-toolbar").hidden = true;
     $("#inventory-list").hidden = true;
     $("#inventory-name").focus();
   }
@@ -46,6 +43,7 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
     $("#inventory-form").reset();
     $("#inventory-form").hidden = true;
     $("#new-inventory-button").hidden = false;
+    $("#inventory-toolbar").hidden = false;
     $("#inventory-list").hidden = false;
   }
 
@@ -143,7 +141,7 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
       : doc(collection(db, "inventoryItems"));
     try {
       const itemData = {
-        ownerUid: auth.currentUser.uid,
+        ownerUid: existing?.ownerUid || auth.currentUser.uid,
         name,
         unit,
         quantity,
@@ -177,9 +175,45 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
     showToast("Inventory item deleted.");
   }
 
-  async function showInventoryDialog() {
+  function csvCell(value) {
+    let text = String(value ?? "");
+    if (/^[\t\r ]*[=+\-@]/.test(text)) text = `'${text}`;
+    return `"${text.replace(/"/g, '""')}"`;
+  }
+
+  function exportInventory() {
+    const rows = [[
+      "Item name",
+      "Unit",
+      "Quantity in stock",
+      "Low-stock threshold",
+      "Status"
+    ]];
+    inventoryItems.forEach((item) => {
+      rows.push([
+        item.name,
+        item.unit,
+        item.quantity,
+        item.lowStockAt,
+        item.quantity <= item.lowStockAt ? "Low stock" : "In stock"
+      ].map(csvCell));
+    });
+    const contents = `\uFEFF${rows.map((row) => row.join(",")).join("\r\n")}\r\n`;
+    const url = URL.createObjectURL(new Blob([contents], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `derm-estetika-inventory-${localDateString()}.csv`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("Inventory exported.");
+  }
+
+  async function open() {
     hideInventoryForm();
-    $("#inventory-dialog").showModal();
+    $("#inventory-search").value = "";
+    $("#inventory-status-filter").value = "all";
     try {
       await loadInventoryItems();
     } catch (error) {
@@ -197,13 +231,13 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
   }
 
   function bindEvents() {
-    $("#inventory-button").addEventListener("click", showInventoryDialog);
     $("#new-inventory-button").addEventListener("click", () => showInventoryForm());
     $("#cancel-inventory-edit-button").addEventListener("click", hideInventoryForm);
     $("#inventory-form").addEventListener("submit", saveInventoryItem);
     $("#inventory-search").addEventListener("input", renderInventoryList);
     $("#inventory-status-filter").addEventListener("change", renderInventoryList);
+    $("#inventory-export-button").addEventListener("click", exportInventory);
   }
 
-  return { bindEvents, clear, loadInventoryItems, showInventoryDialog };
+  return { bindEvents, clear, loadInventoryItems, open };
 }

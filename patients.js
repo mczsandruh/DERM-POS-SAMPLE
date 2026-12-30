@@ -17,7 +17,6 @@ export function createPatientsFeature({
   auth,
   formatMoney,
   localDateString,
-  primaryOwnerEmail,
   isPrimaryOwner,
   firebaseErrorMessage,
   showToast,
@@ -40,12 +39,11 @@ export function createPatientsFeature({
   }
 
   function branchIdForSale(sale) {
-    return sale.ownerUid || sale.ownerEmail || "unknown";
+    return sale.branchId || "unassigned";
   }
 
   function branchLabelForSale(sale) {
-    if (sale.ownerEmail?.toLowerCase() === primaryOwnerEmail) return "Main owner";
-    return sale.ownerEmail || "Unknown branch";
+    return sale.branchName || "Unassigned / legacy";
   }
 
   function saleDate(sale) {

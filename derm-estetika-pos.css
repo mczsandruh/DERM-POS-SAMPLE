@@ -221,6 +221,33 @@ textarea {
   font-size: 10px;
 }
 
+.branch-switcher {
+  display: grid;
+  gap: 6px;
+  margin: 14px 4px 0;
+}
+
+.branch-switcher label {
+  padding: 0 6px;
+  color: var(--cool-gray);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.branch-switcher select {
+  width: 100%;
+  min-width: 0;
+  padding: 9px 8px;
+  border: 1px solid var(--blue-border);
+  border-radius: 10px;
+  background: #f7fbfe;
+  color: var(--blue-ink);
+  font-size: 10px;
+  font-weight: 700;
+}
+
 .sidebar-navigation {
   margin-top: 24px;
 }
@@ -1024,11 +1051,6 @@ dialog {
   color: var(--charcoal);
 }
 
-#inventory-dialog {
-  width: min(940px, calc(100vw - 32px));
-  max-width: min(940px, calc(100vw - 32px));
-}
-
 dialog::backdrop {
   background: rgba(29, 43, 52, 0.24);
   -webkit-backdrop-filter: blur(8px);
@@ -1069,45 +1091,86 @@ dialog[open] {
   line-height: 1.5;
 }
 
-.inventory-dialog-content {
-  padding: 28px;
+.inventory-page[hidden] {
+  display: none !important;
 }
 
-.inventory-dialog-heading {
+.inventory-page {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  border: 1px solid var(--blue-border);
+  border-radius: var(--radius-panel);
+  background: var(--white);
+  box-shadow: var(--shadow-panel);
+}
+
+.inventory-page-header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
+  min-height: 112px;
+  padding: 20px 24px;
+  border-bottom: 1px solid var(--blue-border);
+  background: rgba(255, 255, 255, 0.96);
+  -webkit-backdrop-filter: saturate(170%) blur(16px);
+  backdrop-filter: saturate(170%) blur(16px);
 }
 
-.inventory-dialog-heading .sub {
-  margin-bottom: 4px;
+.inventory-eyebrow {
+  margin-bottom: 5px;
+  color: var(--blue-ink);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 0.1em;
 }
 
-.inventory-dialog-heading .btn {
+.inventory-page-header h1 {
+  color: var(--charcoal);
+  font-size: 24px;
+  letter-spacing: -0.04em;
+}
+
+.inventory-page-header .sub {
+  margin-top: 4px;
+  color: var(--cool-gray);
+  font-size: 12px;
+}
+
+.inventory-add-button {
   flex: none;
+  min-height: 42px;
+  padding: 9px 16px;
 }
 
 .inventory-toolbar {
   display: grid;
-  grid-template-columns: minmax(150px, 1fr) minmax(150px, 210px) minmax(130px, 170px);
+  grid-template-columns: minmax(160px, 1fr) minmax(130px, 180px) auto auto;
   align-items: end;
-  gap: 12px;
-  margin: 20px 0 10px;
+  gap: 10px;
+  padding: 16px 24px 12px;
 }
 
-.inventory-toolbar > .sub {
+.inventory-result-count {
   align-self: center;
-  margin: 0;
+  margin: 0 4px;
+  color: var(--cool-gray);
   font-size: 12px;
+  white-space: nowrap;
 }
 
 .inventory-search-label,
 .inventory-status-label {
   display: grid;
-  gap: 5px;
+  gap: 4px;
   color: var(--cool-gray);
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 650;
 }
 
@@ -1115,19 +1178,47 @@ dialog[open] {
 .inventory-toolbar select {
   width: 100%;
   min-width: 0;
-  min-height: 40px;
-  padding: 8px 10px;
+  min-height: 39px;
+  padding: 7px 10px;
   border: 1px solid var(--blue-border);
-  border-radius: 11px;
-  background: var(--ice);
-  font-size: 13px;
+  border-radius: 10px;
+  background: #f8fbfd;
+  font-size: 12px;
+}
+
+.inventory-export-button {
+  min-height: 39px;
+  padding: 8px 13px;
+  font-size: 11px;
+}
+
+.inventory-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 14px;
+  margin: 0 24px 14px;
+  padding: 16px;
+  border: 1px solid var(--blue-border);
+  border-radius: 14px;
+  background: #f8fbfd;
+}
+
+.inventory-form h2,
+.inventory-form .mf {
+  grid-column: 1 / -1;
+}
+
+.inventory-form h2 {
+  margin-bottom: 4px;
+  font-size: 16px;
 }
 
 .inventory-table-container {
-  max-height: min(54vh, 500px);
+  max-height: min(62vh, 620px);
+  margin: 0 24px 24px;
   overflow: auto;
   border: 1px solid var(--blue-border);
-  border-radius: 14px;
+  border-radius: 13px;
   scrollbar-color: var(--powder-blue) transparent;
 }
 
@@ -1492,7 +1583,7 @@ dialog[open] {
 
 .history-filter {
   display: grid;
-  grid-template-columns: auto minmax(110px, 1fr) minmax(150px, 1.4fr);
+  grid-template-columns: auto minmax(150px, 1.3fr) auto minmax(110px, 1fr) minmax(150px, 1.4fr);
   align-items: center;
   gap: 10px;
   margin: 16px 0 8px;
@@ -2392,6 +2483,16 @@ th.r {
     border: 0;
   }
 
+  .branch-switcher {
+    min-width: 170px;
+    flex: none;
+    margin: 0;
+  }
+
+  .branch-switcher label {
+    display: none;
+  }
+
   .sidebar-navigation {
     min-width: 0;
     margin: 0;
@@ -2439,6 +2540,13 @@ th.r {
     margin: 0;
     border: 0;
     border-radius: 0;
+  }
+
+  .inventory-page {
+    height: 100%;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
   }
 
   .inventory-preview-layout {
@@ -2775,20 +2883,16 @@ th.r {
     font-size: 0;
   }
 
-  #inventory-dialog {
-    width: 100%;
-    max-width: 100%;
-  }
-
-  .inventory-dialog-content {
-    padding: 22px 14px calc(18px + var(--sab));
-  }
-
-  .inventory-dialog-heading {
+  .inventory-page-header {
     align-items: flex-start;
+    padding: 16px 14px;
   }
 
-  .inventory-dialog-heading .btn {
+  .inventory-page-header h1 {
+    font-size: 21px;
+  }
+
+  .inventory-add-button {
     min-height: 36px;
     padding: 7px 10px;
     font-size: 11px;
@@ -2797,21 +2901,34 @@ th.r {
   .inventory-toolbar {
     grid-template-columns: minmax(0, 1fr) minmax(115px, 0.75fr);
     gap: 8px;
-    margin-top: 14px;
+    padding: 12px 14px 10px;
   }
 
-  .inventory-toolbar > .sub {
+  .inventory-result-count {
     grid-column: 1 / -1;
+    margin: 0;
   }
 
   .inventory-table-container {
-    max-height: 48vh;
+    max-height: 52vh;
+    margin: 0 14px 16px;
   }
 
   .inventory-table th,
   .inventory-table td {
-    padding: 10px 8px;
+    padding: 9px 7px;
     font-size: 10px;
+  }
+
+  .inventory-form {
+    grid-template-columns: minmax(0, 1fr);
+    margin: 0 14px 12px;
+    padding: 12px;
+  }
+
+  .inventory-form h2,
+  .inventory-form .mf {
+    grid-column: auto;
   }
 
   .inventory-actions-cell .catalog-actions {

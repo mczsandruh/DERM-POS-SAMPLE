@@ -16,6 +16,24 @@ service cloud.firestore {
           == request.auth.token.email;
     }
 
+    function isBranchCatalog(documentId) {
+      return documentId == 'catalog'
+        || documentId == 'catalog-prime'
+        || documentId == 'catalog-face-body-center';
+    }
+
+    function isBranchReceiptCounter(documentId) {
+      return documentId == 'receiptCounter'
+        || documentId == 'receiptCounter-prime'
+        || documentId == 'receiptCounter-face-body-center';
+    }
+
+    function isValidBranch(branchId, branchName) {
+      return (branchId == 'prime' && branchName == 'DERM ESTETIKA PRIME')
+        || (branchId == 'face-body-center'
+          && branchName == 'DERM ESTETIKA FACE AND BODY CENTER');
+    }
+
     match /owners/{ownerId} {
       allow get: if isPrimaryOwner() || (request.auth != null && request.auth.uid == ownerId);
       allow list: if isPrimaryOwner();
@@ -60,6 +78,11 @@ service cloud.firestore {
         ])
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.ownerEmail == request.auth.token.email
+        && (
+          (!('branchId' in request.resource.data) && !('branchName' in request.resource.data))
+          || (('branchId' in request.resource.data) && ('branchName' in request.resource.data)
+            && isValidBranch(request.resource.data.branchId, request.resource.data.branchName))
+        )
         && request.resource.data.timestamp is string
         && request.resource.data.date is string
         && request.resource.data.time is string
@@ -146,8 +169,7 @@ service cloud.firestore {
     }
 
     match /inventoryItems/{itemId} {
-      allow get, list: if (isPrimaryOwner() || isApprovedOwner())
-        && resource.data.ownerUid == request.auth.uid;
+      allow get, list: if isPrimaryOwner() || isApprovedOwner();
       allow create: if (isPrimaryOwner() || isApprovedOwner())
         && request.resource.data.keys().hasAll([
           'ownerUid', 'name', 'unit', 'quantity', 'lowStockAt', 'createdAt', 'updatedAt'
@@ -169,14 +191,13 @@ service cloud.firestore {
         && request.resource.data.createdAt == request.time
         && request.resource.data.updatedAt == request.time;
       allow update: if (isPrimaryOwner() || isApprovedOwner())
-        && resource.data.ownerUid == request.auth.uid
         && request.resource.data.keys().hasAll([
           'ownerUid', 'name', 'unit', 'quantity', 'lowStockAt', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.keys().hasOnly([
           'ownerUid', 'name', 'unit', 'quantity', 'lowStockAt', 'createdAt', 'updatedAt'
         ])
-        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.name is string
         && request.resource.data.name.size() > 0
@@ -189,18 +210,21 @@ service cloud.firestore {
         && request.resource.data.lowStockAt is int
         && request.resource.data.lowStockAt >= 0
         && request.resource.data.updatedAt == request.time;
-      allow delete: if (isPrimaryOwner() || isApprovedOwner())
-        && resource.data.ownerUid == request.auth.uid;
+      allow delete: if isPrimaryOwner() || isApprovedOwner();
     }
 
     match /appData/{documentId} {
       allow get: if isPrimaryOwner()
-        || (isApprovedOwner() && (documentId == 'catalog' || documentId == 'receiptCounter'));
+        || (isApprovedOwner() && (
+          isBranchCatalog(documentId)
+          || isBranchReceiptCounter(documentId)
+        ));
       allow list: if isPrimaryOwner();
-      allow create, update: if (documentId == 'catalog'
+      allow create, update: if (isBranchCatalog(documentId)
           && (isPrimaryOwner() || isApprovedOwner())
-          && request.resource.data.services is list)
-        || (documentId == 'receiptCounter'
+          && request.resource.data.services is list
+          && request.resource.data.categories is list)
+        || (isBranchReceiptCounter(documentId)
           && (isPrimaryOwner() || isApprovedOwner())
           && request.resource.data.keys().hasAll(['lastNumber', 'lastReceiptNo', 'updatedAt'])
           && request.resource.data.lastNumber is int
@@ -208,7 +232,7 @@ service cloud.firestore {
           && request.resource.data.lastReceiptNo is string
           && request.resource.data.updatedAt == request.time
           && (
-            !exists(/databases/$(database)/documents/appData/receiptCounter)
+            !exists(/databases/$(database)/documents/appData/$(documentId))
             || request.resource.data.lastNumber > resource.data.lastNumber
           ));
       allow delete: if documentId == 'catalog' && isPrimaryOwner();

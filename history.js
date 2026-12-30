@@ -17,6 +17,8 @@ export function createHistoryFeature({
   formatMoney,
   localDateString,
   isPrimaryOwner,
+  getActiveBranchId,
+  getBranchName,
   firebaseErrorMessage,
   showToast,
   exportSalesCsv
@@ -28,6 +30,13 @@ export function createHistoryFeature({
       period: $("#history-period").value,
       value: $("#history-date-filter").value
     };
+  }
+
+  function filterSalesByBranch(records) {
+    const branchFilter = $("#history-branch-filter").value;
+    if (branchFilter === "unassigned") return records.filter((sale) => !sale.branchId);
+    if (branchFilter === "all") return records;
+    return records.filter((sale) => sale.branchId === getActiveBranchId());
   }
 
   function historyDateRange(period, value) {
@@ -99,9 +108,9 @@ export function createHistoryFeature({
       filters.push(where("ownerUid", "==", auth.currentUser.uid));
     }
     const snapshot = await getDocs(query(collection(db, "sales"), ...filters));
-    return snapshot.docs
+    return filterSalesByBranch(snapshot.docs
       .map((saleDocument) => ({ ...saleDocument.data(), id: saleDocument.id }))
-      .sort((left, right) => String(left.timestamp || "").localeCompare(String(right.timestamp || "")));
+      .sort((left, right) => String(left.timestamp || "").localeCompare(String(right.timestamp || ""))));
   }
 
   async function voidSale(sale) {
@@ -130,7 +139,7 @@ export function createHistoryFeature({
     const table = document.createElement("table");
     const head = document.createElement("thead");
     const headerRow = document.createElement("tr");
-    const labels = ["Receipt", "Customer", "Owner", "Time", "Total"];
+    const labels = ["Receipt", "Branch", "Customer", "Owner", "Time", "Total"];
     if (isPrimaryOwner(auth.currentUser)) labels.push("Action");
     for (const label of labels) {
       const th = document.createElement("th");
@@ -144,6 +153,7 @@ export function createHistoryFeature({
       const row = document.createElement("tr");
       const values = [
         sale.receiptNo,
+        sale.branchName || "Unassigned / legacy",
         sale.customer,
         sale.ownerEmail || "Main owner",
         sale.time?.slice(0, 5) || "",
@@ -233,11 +243,18 @@ export function createHistoryFeature({
       : period === "month" && value
         ? new Date(`${value}-01T12:00:00Z`)
         : null;
-    $("#history-date").textContent = periodDate
+    const dateLabel = periodDate
       ? periodDate.toLocaleDateString(undefined, period === "day"
         ? { timeZone: "Asia/Manila", weekday: "long", year: "numeric", month: "long", day: "numeric" }
         : { timeZone: "Asia/Manila", year: "numeric", month: "long" })
       : value || "";
+    const branchFilter = $("#history-branch-filter").value;
+    const branchLabel = branchFilter === "unassigned"
+      ? "Unassigned / legacy"
+      : branchFilter === "all"
+        ? "All branches"
+        : getBranchName(getActiveBranchId());
+    $("#history-date").textContent = [dateLabel, branchLabel].filter(Boolean).join(" · ");
     body.replaceChildren();
 
     const summary = document.createElement("div");
@@ -262,6 +279,7 @@ export function createHistoryFeature({
   }
 
   function showTodaySales() {
+    $("#history-branch-filter").value = "active";
     $("#history-period").value = "day";
     $("#history-date-filter").type = "date";
     $("#history-date-filter").value = localDateString();
@@ -297,6 +315,7 @@ export function createHistoryFeature({
     $("#today-button").addEventListener("click", showTodaySales);
     $("#history-period").addEventListener("change", updateHistoryDateInput);
     $("#history-date-filter").addEventListener("input", updateSalesHistory);
+    $("#history-branch-filter").addEventListener("change", updateSalesHistory);
     $("#reset-sales-button").addEventListener("click", () => {
       if (!auth.currentUser || !isPrimaryOwner(auth.currentUser)) return;
       $("#reset-sales-confirmation").value = "";
