@@ -53,40 +53,77 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
     const list = $("#inventory-list");
     if (!list) return;
     list.replaceChildren();
-    if (!inventoryItems.length) {
+    const search = $("#inventory-search").value.trim().toLocaleLowerCase();
+    const status = $("#inventory-status-filter").value;
+    const filteredItems = inventoryItems.filter((item) => {
+      const matchesSearch = item.name.toLocaleLowerCase().includes(search);
+      const isLow = item.quantity <= item.lowStockAt;
+      const matchesStatus = status === "all"
+        || (status === "low" && isLow)
+        || (status === "in-stock" && !isLow);
+      return matchesSearch && matchesStatus;
+    });
+    $("#inventory-result-count").textContent = `Showing ${filteredItems.length} of ${inventoryItems.length} ${inventoryItems.length === 1 ? "item" : "items"}`;
+    if (!filteredItems.length) {
       const empty = document.createElement("p");
-      empty.className = "sub";
-      empty.textContent = "No inventory items yet.";
+      empty.className = "inventory-empty";
+      empty.textContent = inventoryItems.length
+        ? "No inventory items match these filters."
+        : "No inventory items yet. Add an item to start tracking stock.";
       list.append(empty);
       return;
     }
-    inventoryItems.forEach((item) => {
-      const row = document.createElement("div");
-      row.className = "catalog-service";
-      const details = document.createElement("div");
-      const name = document.createElement("strong");
-      name.textContent = item.name;
-      const meta = document.createElement("span");
+    const table = document.createElement("table");
+    table.className = "inventory-table";
+    const head = document.createElement("thead");
+    const header = document.createElement("tr");
+    ["Item name", "In stock", "Restock at", "Status", "Actions"].forEach((label) => {
+      const cell = document.createElement("th");
+      cell.scope = "col";
+      cell.textContent = label;
+      header.append(cell);
+    });
+    head.append(header);
+    const body = document.createElement("tbody");
+    filteredItems.forEach((item) => {
       const isLow = item.quantity <= item.lowStockAt;
-      meta.textContent = `${item.quantity} ${item.unit} · Low-stock warning at ${item.lowStockAt} ${item.unit}${isLow ? " · LOW STOCK" : ""}`;
-      if (isLow) meta.className = "low-stock";
-      details.append(name, meta);
+      const row = document.createElement("tr");
+      const name = document.createElement("th");
+      name.scope = "row";
+      name.className = "inventory-item-name";
+      name.textContent = item.name;
+      const quantity = document.createElement("td");
+      quantity.textContent = `${item.quantity} ${item.unit}`;
+      const lowStockAt = document.createElement("td");
+      lowStockAt.textContent = `${item.lowStockAt} ${item.unit}`;
+      const statusCell = document.createElement("td");
+      const badge = document.createElement("span");
+      badge.className = isLow ? "inventory-status-badge low" : "inventory-status-badge";
+      badge.textContent = isLow ? "Low stock" : "In stock";
+      statusCell.append(badge);
+      const actionCell = document.createElement("td");
+      actionCell.className = "inventory-actions-cell";
       const actions = document.createElement("div");
       actions.className = "catalog-actions";
       const edit = document.createElement("button");
       edit.type = "button";
       edit.className = "btn catalog-edit";
-      edit.textContent = "Edit stock";
+      edit.textContent = "Edit";
+      edit.setAttribute("aria-label", `Edit stock for ${item.name}`);
       edit.addEventListener("click", () => showInventoryForm(item));
       const remove = document.createElement("button");
       remove.type = "button";
       remove.className = "btn catalog-delete";
       remove.textContent = "Delete";
+      remove.setAttribute("aria-label", `Delete ${item.name}`);
       remove.addEventListener("click", () => deleteInventoryItem(item));
       actions.append(edit, remove);
-      row.append(details, actions);
-      list.append(row);
+      actionCell.append(actions);
+      row.append(name, quantity, lowStockAt, statusCell, actionCell);
+      body.append(row);
     });
+    table.append(head, body);
+    list.append(table);
   }
 
   async function saveInventoryItem(event) {
@@ -164,6 +201,8 @@ export function createInventoryFeature({ db, auth, showToast, firebaseErrorMessa
     $("#new-inventory-button").addEventListener("click", () => showInventoryForm());
     $("#cancel-inventory-edit-button").addEventListener("click", hideInventoryForm);
     $("#inventory-form").addEventListener("submit", saveInventoryItem);
+    $("#inventory-search").addEventListener("input", renderInventoryList);
+    $("#inventory-status-filter").addEventListener("change", renderInventoryList);
   }
 
   return { bindEvents, clear, loadInventoryItems, showInventoryDialog };

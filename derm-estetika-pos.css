@@ -860,6 +860,11 @@ dialog {
   color: var(--charcoal);
 }
 
+#inventory-dialog {
+  width: min(940px, calc(100vw - 32px));
+  max-width: min(940px, calc(100vw - 32px));
+}
+
 dialog::backdrop {
   background: rgba(29, 43, 52, 0.24);
   -webkit-backdrop-filter: blur(8px);
@@ -898,6 +903,144 @@ dialog[open] {
   color: var(--cool-gray);
   font-size: 13px;
   line-height: 1.5;
+}
+
+.inventory-dialog-content {
+  padding: 28px;
+}
+
+.inventory-dialog-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.inventory-dialog-heading .sub {
+  margin-bottom: 4px;
+}
+
+.inventory-dialog-heading .btn {
+  flex: none;
+}
+
+.inventory-toolbar {
+  display: grid;
+  grid-template-columns: minmax(150px, 1fr) minmax(150px, 210px) minmax(130px, 170px);
+  align-items: end;
+  gap: 12px;
+  margin: 20px 0 10px;
+}
+
+.inventory-toolbar > .sub {
+  align-self: center;
+  margin: 0;
+  font-size: 12px;
+}
+
+.inventory-search-label,
+.inventory-status-label {
+  display: grid;
+  gap: 5px;
+  color: var(--cool-gray);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.inventory-toolbar input,
+.inventory-toolbar select {
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--blue-border);
+  border-radius: 11px;
+  background: var(--ice);
+  font-size: 13px;
+}
+
+.inventory-table-container {
+  max-height: min(54vh, 500px);
+  overflow: auto;
+  border: 1px solid var(--blue-border);
+  border-radius: 14px;
+  scrollbar-color: var(--powder-blue) transparent;
+}
+
+.inventory-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  text-align: left;
+}
+
+.inventory-table th,
+.inventory-table td {
+  padding: 12px 10px;
+  border-bottom: 1px solid var(--blue-border);
+  white-space: nowrap;
+}
+
+.inventory-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: #f7fbfe;
+  color: var(--cool-gray);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.inventory-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.inventory-table tbody tr:hover {
+  background: #f8fcff;
+}
+
+.inventory-item-name {
+  max-width: 220px;
+  overflow: hidden;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+
+.inventory-status-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #e8f7ef;
+  color: #26734b;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.inventory-status-badge.low {
+  background: #fff3e7;
+  color: #a65c14;
+}
+
+.inventory-actions-cell .catalog-actions {
+  flex-wrap: nowrap;
+}
+
+.inventory-actions-cell .btn {
+  min-height: 31px;
+  padding: 5px 9px;
+  font-size: 10px;
+}
+
+.inventory-empty {
+  padding: 28px 16px;
+  color: var(--cool-gray);
+  font-size: 13px;
+  text-align: center;
 }
 
 .grp {
@@ -1728,6 +1871,100 @@ th.r {
   font-size: 13px;
 }
 
+.patient-overview {
+  display: grid;
+  grid-template-columns: minmax(240px, 1fr) minmax(0, 1.65fr);
+  gap: 14px;
+  padding: 18px 20px 4px;
+}
+
+.patient-welcome {
+  position: relative;
+  display: flex;
+  min-height: 154px;
+  flex-direction: column;
+  justify-content: center;
+  overflow: hidden;
+  padding: 22px 24px;
+  border-radius: var(--radius-card);
+  background:
+    radial-gradient(circle at 88% 18%, rgba(255, 255, 255, 0.23) 0 34px, transparent 35px),
+    linear-gradient(120deg, #367895, #5ca3c1);
+  color: var(--white);
+}
+
+.patient-welcome::after {
+  position: absolute;
+  right: -24px;
+  bottom: -56px;
+  width: 150px;
+  height: 150px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 50%;
+  content: "";
+}
+
+.patient-eyebrow {
+  margin-bottom: 8px;
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: 0.12em;
+}
+
+.patient-welcome h2 {
+  max-width: 340px;
+  font-size: clamp(20px, 2vw, 27px);
+  letter-spacing: -0.04em;
+  line-height: 1.12;
+}
+
+.patient-welcome > p:last-child {
+  max-width: 340px;
+  margin-top: 8px;
+  color: rgba(255, 255, 255, 0.86);
+  font-size: 12px;
+}
+
+.patient-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.patient-metric {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: center;
+  padding: 16px;
+  border: 1px solid var(--blue-border);
+  border-radius: var(--radius-card);
+  background: linear-gradient(160deg, var(--white), #f7fbfe);
+  box-shadow: var(--shadow-card);
+}
+
+.patient-metric span {
+  color: var(--cool-gray);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.patient-metric strong {
+  margin-top: 8px;
+  color: var(--blue-ink);
+  font-size: clamp(24px, 2.4vw, 34px);
+  letter-spacing: -0.05em;
+  line-height: 1;
+}
+
+.patient-metric small {
+  margin-top: 8px;
+  color: var(--cool-gray);
+  font-size: 10px;
+  line-height: 1.35;
+}
+
 .patients-header-actions {
   display: flex;
   align-items: center;
@@ -2280,6 +2517,72 @@ th.r {
     min-height: 38px;
     padding: 8px 11px;
     font-size: 11px;
+  }
+
+  #inventory-dialog {
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .inventory-dialog-content {
+    padding: 22px 14px calc(18px + var(--sab));
+  }
+
+  .inventory-dialog-heading {
+    align-items: flex-start;
+  }
+
+  .inventory-dialog-heading .btn {
+    min-height: 36px;
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+
+  .inventory-toolbar {
+    grid-template-columns: minmax(0, 1fr) minmax(115px, 0.75fr);
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .inventory-toolbar > .sub {
+    grid-column: 1 / -1;
+  }
+
+  .inventory-table-container {
+    max-height: 48vh;
+  }
+
+  .inventory-table th,
+  .inventory-table td {
+    padding: 10px 8px;
+    font-size: 10px;
+  }
+
+  .inventory-actions-cell .catalog-actions {
+    flex-direction: column;
+  }
+
+  .patient-overview {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .patient-welcome {
+    min-height: 130px;
+    padding: 18px;
+  }
+
+  .patient-metrics {
+    gap: 8px;
+  }
+
+  .patient-metric {
+    padding: 12px 10px;
+  }
+
+  .patient-metric small {
+    font-size: 9px;
   }
 
   .patient-filters {

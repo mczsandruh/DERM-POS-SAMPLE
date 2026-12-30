@@ -189,6 +189,24 @@ export function createPatientsFeature({
     });
   }
 
+  function renderPatientOverview() {
+    const activeProfiles = patientProfiles.filter((profile) => !profile.archived);
+    const cutoff = new Date(`${localDateString()}T00:00:00Z`);
+    cutoff.setUTCDate(cutoff.getUTCDate() - 90);
+    const cutoffString = cutoff.toISOString().slice(0, 10);
+    const recentProfiles = activeProfiles.filter((profile) => {
+      const lastVisit = patientSummary(profile).lastVisit;
+      return lastVisit && lastVisit >= cutoffString;
+    }).length;
+    const linkedVisits = activeProfiles.reduce(
+      (total, profile) => total + patientSummary(profile).visits,
+      0
+    );
+    $("#patient-metric-active").textContent = String(activeProfiles.length);
+    $("#patient-metric-recent").textContent = String(recentProfiles);
+    $("#patient-metric-visits").textContent = String(linkedVisits);
+  }
+
   function compareProfiles(left, right) {
     const leftSummary = patientSummary(left);
     const rightSummary = patientSummary(right);
@@ -208,6 +226,7 @@ export function createPatientsFeature({
   function renderPatientList() {
     const tableContainer = $("#patient-table-container");
     if (!tableContainer) return;
+    renderPatientOverview();
     const profiles = getFilteredProfiles().sort(compareProfiles);
     $("#patient-result-count").textContent = `${profiles.length} ${profiles.length === 1 ? "patient" : "patients"}`;
     tableContainer.replaceChildren();

@@ -919,6 +919,9 @@ import {
 
     document.querySelectorAll(".patient-filters input, .patient-filters select")
       .forEach((control) => { control.disabled = true; });
+    $("#patient-metric-active").textContent = "2";
+    $("#patient-metric-recent").textContent = "2";
+    $("#patient-metric-visits").textContent = "2";
     $("#patient-detail-empty").hidden = true;
     $("#patient-detail-content").hidden = false;
     $("#patient-detail-name").textContent = "Jamie Santos";

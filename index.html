@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#F0F8FF">
   <link rel="manifest" href="./manifest.webmanifest">
   <title>Derm Estetika POS</title>
-  <link rel="stylesheet" href="./derm-estetika-pos.css?v=21">
-  <script type="module" src="./app.js?v=35"></script>
+  <link rel="stylesheet" href="./derm-estetika-pos.css?v=22">
+  <script type="module" src="./app.js?v=36"></script>
 </head>
 <body>
   <section class="auth-screen" id="auth-screen">
@@ -278,6 +278,30 @@
         <button class="btn p" id="patients-new-button" type="button">Add patient</button>
       </div>
     </header>
+    <section class="patient-overview" aria-label="Patient overview">
+      <div class="patient-welcome">
+        <p class="patient-eyebrow">CLINIC SNAPSHOT</p>
+        <h2>Every patient, one caring place.</h2>
+        <p>Stay on top of patient profiles and their visits across your clinic.</p>
+      </div>
+      <div class="patient-metrics" aria-live="polite">
+        <article class="patient-metric">
+          <span>Active patients</span>
+          <strong id="patient-metric-active">0</strong>
+          <small>Profiles available to link</small>
+        </article>
+        <article class="patient-metric">
+          <span>Seen in 90 days</span>
+          <strong id="patient-metric-recent">0</strong>
+          <small>Active profiles with a recent visit</small>
+        </article>
+        <article class="patient-metric">
+          <span>Linked visits</span>
+          <strong id="patient-metric-visits">0</strong>
+          <small>Completed linked sales</small>
+        </article>
+      </div>
+    </section>
     <div class="patient-filters">
       <label for="patient-search">Search
         <input id="patient-search" type="search" placeholder="Name or phone" autocomplete="off">
@@ -429,10 +453,14 @@
   </section>
 
   <dialog id="inventory-dialog" aria-labelledby="inventory-title">
-    <div class="mb">
-      <h3 id="inventory-title">Inventory</h3>
-      <p class="sub">Track stock quantities and low-stock levels for this owner account. Update quantities manually.</p>
-      <button class="btn p catalog-add" id="new-inventory-button" type="button">Add inventory item</button>
+    <div class="mb inventory-dialog-content">
+      <div class="inventory-dialog-heading">
+        <div>
+          <h3 id="inventory-title">Inventory</h3>
+          <p class="sub">Track stock quantities and low-stock levels for this owner account.</p>
+        </div>
+        <button class="btn p" id="new-inventory-button" type="button">Add item</button>
+      </div>
       <form id="inventory-form" hidden>
         <label class="catalog-field" for="inventory-name">Item name
           <input id="inventory-name" type="text" maxlength="120" required>
@@ -451,7 +479,20 @@
           <button class="btn p" type="submit">Save item</button>
         </div>
       </form>
-      <div id="inventory-list" class="catalog-service-list" aria-live="polite"></div>
+      <div class="inventory-toolbar">
+        <span id="inventory-result-count" class="sub" aria-live="polite">0 items</span>
+        <label class="inventory-search-label" for="inventory-search">Search items
+          <input id="inventory-search" type="search" placeholder="Search inventory" autocomplete="off">
+        </label>
+        <label class="inventory-status-label" for="inventory-status-filter">Stock status
+          <select id="inventory-status-filter">
+            <option value="all">All stock</option>
+            <option value="low">Low stock</option>
+            <option value="in-stock">In stock</option>
+          </select>
+        </label>
+      </div>
+      <div id="inventory-list" class="inventory-table-container" aria-live="polite"></div>
       <div class="mf">
         <button class="btn p" data-close-dialog="inventory-dialog" type="button">Done</button>
       </div>
