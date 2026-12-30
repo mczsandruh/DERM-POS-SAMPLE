@@ -1,15 +1,15 @@
-const CACHE_NAME = "derm-estetika-pos-v16";
+const CACHE_NAME = "derm-estetika-pos-v17";
 const APP_ASSETS = [
   "./",
   "./index.html",
-  "./app.js?v=36",
+  "./app.js?v=37",
   "./firebase.js",
   "./patients.js",
   "./inventory.js",
   "./history.js",
   "./catalog-data.mjs",
   "./money-utils.mjs",
-  "./derm-estetika-pos.css?v=22",
+  "./derm-estetika-pos.css?v=23",
   "./manifest.webmanifest",
   "./assets/derm-estetika-logo.jpg"
 ];

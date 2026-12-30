@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#F0F8FF">
   <link rel="manifest" href="./manifest.webmanifest">
   <title>Derm Estetika POS</title>
-  <link rel="stylesheet" href="./derm-estetika-pos.css?v=22">
-  <script type="module" src="./app.js?v=36"></script>
+  <link rel="stylesheet" href="./derm-estetika-pos.css?v=23">
+  <script type="module" src="./app.js?v=37"></script>
 </head>
 <body>
   <section class="auth-screen" id="auth-screen">
@@ -25,24 +25,49 @@
     </form>
   </section>
   <div id="pos-root" hidden>
+  <div class="workspace-shell">
+    <aside class="app-sidebar" aria-label="Main navigation">
+      <div class="sidebar-brand">
+        <span class="sidebar-brand-mark" aria-hidden="true">DE</span>
+        <span><strong>Derm Estetika</strong><small>Face and Body Center</small></span>
+      </div>
+      <div class="sidebar-navigation">
+        <p class="sidebar-label">WORKSPACE</p>
+        <nav class="sidebar-links" aria-label="Workspace">
+          <button class="sidebar-link active" id="register-button" type="button" aria-current="page">
+            <span class="sidebar-icon" aria-hidden="true">POS</span>Register
+          </button>
+          <button class="sidebar-link" id="patients-button" type="button">
+            <span class="sidebar-icon" aria-hidden="true">PT</span>Patients
+          </button>
+          <button class="sidebar-link" id="inventory-button" type="button">
+            <span class="sidebar-icon" aria-hidden="true">IN</span>Inventory
+          </button>
+          <button class="sidebar-link" id="today-button" type="button">
+            <span class="sidebar-icon" aria-hidden="true">HI</span>Sales history
+          </button>
+        </nav>
+      </div>
+      <div class="sidebar-footer">
+        <button class="sidebar-link" id="export-all-button" type="button" aria-label="Export sales" title="Export sales">
+          <span class="sidebar-icon" aria-hidden="true">EX</span>Export sales
+        </button>
+        <button class="sidebar-link" id="manage-services-button" type="button" aria-label="Manage services" title="Manage services">
+          <span class="sidebar-icon" aria-hidden="true">MG</span>Manage services
+        </button>
+        <button class="sidebar-link" id="lock-button" type="button" aria-label="Lock or sign out" title="Lock or sign out">
+          <span class="sidebar-icon" aria-hidden="true">LK</span>Lock / sign out
+        </button>
+      </div>
+    </aside>
+    <div class="workspace-content">
   <div class="app">
     <main class="menu">
-      <header>
-        <div class="brand-lockup">
-          <div class="ttl">
-            <h1>Derm Estetika</h1>
-            <small>Face and Body Center</small>
-          </div>
+      <header class="register-header">
+        <div>
+          <h1>Point of sale</h1>
+          <p>Choose a service and build the current sale.</p>
         </div>
-        <nav class="nav" aria-label="Sales actions">
-          <span class="sp"></span>
-          <button class="navbtn" id="today-button" type="button">History</button>
-          <button class="navbtn" id="patients-button" type="button">Patients</button>
-          <button class="navbtn" id="inventory-button" type="button">Inventory</button>
-          <button class="navbtn" id="export-all-button" type="button">Export CSV</button>
-          <button class="navbtn" id="manage-services-button" type="button">Manage</button>
-          <button class="navbtn" id="lock-button" type="button">Lock</button>
-        </nav>
       </header>
 
       <div class="search">
@@ -366,6 +391,8 @@
       </aside>
     </div>
   </section>
+    </div>
+  </div>
 
   <section id="inventory-preview-page" class="inventory-preview-page" hidden aria-labelledby="inventory-preview-title">
     <header class="inventory-preview-header">

@@ -876,6 +876,7 @@ import {
   function showLocalPatientPreview() {
     elements.authScreen.hidden = true;
     elements.posRoot.hidden = false;
+    elements.posRoot.classList.add("preview-mode");
     document.querySelector(".app").hidden = true;
     $("#open-cart-button").hidden = true;
     $("#patients-page").hidden = false;
@@ -903,6 +904,7 @@ import {
       $("#patients-new-button").hidden = false;
       $("#patient-export-button").hidden = false;
       $("#patient-register-button").textContent = "Back to register";
+      elements.posRoot.classList.remove("preview-mode");
       document.querySelectorAll(".patient-filters input, .patient-filters select")
         .forEach((control) => { control.disabled = false; });
       $("#patient-table-container").replaceChildren();
@@ -1004,6 +1006,8 @@ import {
   function showLocalInventoryPreview() {
     elements.authScreen.hidden = true;
     elements.posRoot.hidden = false;
+    elements.posRoot.classList.add("preview-mode");
+    elements.posRoot.classList.add("inventory-preview-mode");
     document.querySelector(".app").hidden = true;
     $("#open-cart-button").hidden = true;
     $("#patients-page").hidden = true;
@@ -1017,6 +1021,8 @@ import {
       backButton.removeEventListener("click", localInventoryBackHandler);
       localInventoryBackHandler = null;
       $("#inventory-preview-page").hidden = true;
+      elements.posRoot.classList.remove("preview-mode");
+      elements.posRoot.classList.remove("inventory-preview-mode");
       elements.posRoot.hidden = true;
       elements.authScreen.hidden = false;
       setAuthMessage("");
@@ -2305,6 +2311,11 @@ import {
     $("#patients-button").addEventListener("click", () => {
       window.location.hash = "patients";
     });
+    $("#register-button").addEventListener("click", () => {
+      window.location.hash = "";
+    });
+    $("#inventory-button").addEventListener("click", () => renderSidebarNavigation("inventory-button"));
+    $("#inventory-dialog").addEventListener("close", () => renderSidebarNavigation());
     window.addEventListener("hashchange", renderAppRoute);
     patientsFeature.bindEvents();
     inventoryFeature.bindEvents();
@@ -2370,11 +2381,24 @@ import {
     loadLinkedPatientSales: () => historyFeature.loadLinkedPatientSales()
   });
 
+  function renderSidebarNavigation(activeOverride) {
+    const activeId = activeOverride || (window.location.hash === "#patients"
+      ? "patients-button"
+      : ($("#inventory-dialog").open ? "inventory-button" : "register-button"));
+    document.querySelectorAll(".sidebar-link").forEach((button) => {
+      const active = button.id === activeId;
+      button.classList.toggle("active", active);
+      if (active) button.setAttribute("aria-current", "page");
+      else button.removeAttribute("aria-current");
+    });
+  }
+
   function renderAppRoute() {
     const showPatients = window.location.hash === "#patients";
     document.querySelector(".app").hidden = showPatients;
     $("#open-cart-button").hidden = showPatients;
     $("#patients-page").hidden = !showPatients;
+    renderSidebarNavigation();
     if (showPatients && auth.currentUser) patientsFeature.open();
   }
 

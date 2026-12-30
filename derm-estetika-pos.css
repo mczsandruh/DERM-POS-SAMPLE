@@ -150,14 +150,168 @@ textarea {
   outline-offset: 3px;
 }
 
+.workspace-shell {
+  display: grid;
+  grid-template-columns: 224px minmax(0, 1fr);
+  gap: 14px;
+  width: min(1740px, calc(100vw - 40px));
+  height: calc(100dvh - 40px);
+  min-height: 520px;
+  margin: 20px auto;
+}
+
+#pos-root.preview-mode .workspace-shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#pos-root.inventory-preview-mode .workspace-shell {
+  display: none;
+}
+
+#pos-root.preview-mode .app-sidebar {
+  display: none;
+}
+
+.app-sidebar {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  padding: 18px 12px 12px;
+  border: 1px solid var(--blue-border);
+  border-radius: var(--radius-panel);
+  background: var(--white);
+  box-shadow: var(--shadow-panel);
+}
+
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 6px 16px;
+  border-bottom: 1px solid var(--blue-border);
+}
+
+.sidebar-brand-mark {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex: none;
+  place-items: center;
+  border-radius: 13px;
+  background: var(--blue-ink);
+  color: var(--white);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.sidebar-brand strong,
+.sidebar-brand small {
+  display: block;
+}
+
+.sidebar-brand strong {
+  font-size: 14px;
+  letter-spacing: -0.03em;
+}
+
+.sidebar-brand small {
+  margin-top: 2px;
+  color: var(--cool-gray);
+  font-size: 10px;
+}
+
+.sidebar-navigation {
+  margin-top: 24px;
+}
+
+.sidebar-label {
+  padding: 0 10px;
+  color: var(--cool-gray);
+  font-size: 9px;
+  font-weight: 750;
+  letter-spacing: 0.1em;
+}
+
+.sidebar-links,
+.sidebar-footer {
+  display: grid;
+  gap: 5px;
+}
+
+.sidebar-links {
+  margin-top: 9px;
+}
+
+.sidebar-link {
+  display: flex;
+  min-width: 0;
+  min-height: 42px;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: #53636b;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  transition: background var(--transition), color var(--transition),
+    border-color var(--transition);
+}
+
+.sidebar-link:hover {
+  border-color: var(--blue-border);
+  background: #f7fbfe;
+  color: var(--blue-ink-hover);
+}
+
+.sidebar-link.active {
+  background: var(--blue-ink);
+  color: var(--white);
+}
+
+.sidebar-icon {
+  display: grid;
+  width: 27px;
+  height: 27px;
+  flex: none;
+  place-items: center;
+  border: 1px solid var(--blue-border);
+  border-radius: 9px;
+  background: var(--blue-surface);
+  color: var(--blue-ink);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+}
+
+.sidebar-link.active .sidebar-icon {
+  border-color: rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.16);
+  color: var(--white);
+}
+
+.sidebar-footer {
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--blue-border);
+}
+
+.workspace-content {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
 .app {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 400px;
   gap: 16px;
-  width: min(1540px, calc(100vw - 40px));
-  height: calc(100dvh - 40px);
-  min-height: 520px;
-  margin: 20px auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
 }
 
 .menu,
@@ -219,6 +373,16 @@ header small {
   font-size: 12px;
   font-weight: 500;
   letter-spacing: 0;
+}
+
+header.register-header {
+  min-height: 72px;
+}
+
+.register-header p {
+  margin-top: 4px;
+  color: var(--cool-gray);
+  font-size: 12px;
 }
 
 header .nav {
@@ -1462,10 +1626,10 @@ th.r {
 }
 
 .patients-page {
-  width: min(1540px, calc(100vw - 40px));
-  height: calc(100dvh - 40px);
-  min-height: 520px;
-  margin: 20px auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
   overflow: auto;
   border: 1px solid var(--blue-border);
   border-radius: var(--radius-panel);
@@ -2163,12 +2327,20 @@ th.r {
 }
 
 @media (max-width: 1180px) and (min-width: 901px) {
-  .app {
-    grid-template-columns: minmax(0, 1fr) 370px;
+  .workspace-shell {
+    grid-template-columns: 205px minmax(0, 1fr);
     gap: 12px;
     width: calc(100vw - 28px);
     height: calc(100dvh - 28px);
     margin: 14px auto;
+  }
+
+  .app {
+    grid-template-columns: minmax(0, 1fr) 370px;
+    gap: 12px;
+    width: 100%;
+    height: 100%;
+    margin: 0;
   }
 
   .grid {
@@ -2190,6 +2362,76 @@ th.r {
 }
 
 @media (max-width: 900px) {
+  .workspace-shell {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 0;
+    width: 100%;
+    height: 100dvh;
+    min-height: 0;
+    margin: 0;
+  }
+
+  .app-sidebar {
+    min-height: 64px;
+    flex-direction: row;
+    align-items: center;
+    gap: 14px;
+    overflow-x: auto;
+    padding: 7px 12px;
+    border: 0;
+    border-bottom: 1px solid var(--blue-border);
+    border-radius: 0;
+    box-shadow: none;
+    scrollbar-width: thin;
+  }
+
+  .sidebar-brand {
+    flex: none;
+    padding: 0 10px 0 0;
+    border: 0;
+  }
+
+  .sidebar-navigation {
+    min-width: 0;
+    margin: 0;
+  }
+
+  .sidebar-label {
+    display: none;
+  }
+
+  .sidebar-links,
+  .sidebar-footer {
+    display: flex;
+    flex: none;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  .sidebar-link {
+    min-height: 38px;
+    flex: none;
+    gap: 7px;
+    padding: 5px 8px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .sidebar-icon {
+    width: 24px;
+    height: 24px;
+    border-radius: 8px;
+    font-size: 7px;
+  }
+
+  .workspace-content {
+    height: auto;
+    min-height: 0;
+  }
+
   .inventory-preview-page {
     width: 100%;
     height: 100dvh;
@@ -2235,7 +2477,7 @@ th.r {
 
   .patients-page {
     width: 100%;
-    height: 100dvh;
+    height: 100%;
     min-height: 0;
     margin: 0;
     overflow-y: auto;
@@ -2265,7 +2507,7 @@ th.r {
 
   .app {
     width: 100%;
-    height: 100dvh;
+    height: 100%;
     min-height: 0;
     margin: 0;
     grid-template-columns: minmax(0, 1fr);
@@ -2517,6 +2759,20 @@ th.r {
     min-height: 38px;
     padding: 8px 11px;
     font-size: 11px;
+  }
+
+  .sidebar-brand > span:last-child {
+    display: none;
+  }
+
+  .sidebar-brand {
+    padding-right: 0;
+  }
+
+  .sidebar-footer .sidebar-link {
+    gap: 0;
+    padding-inline: 5px;
+    font-size: 0;
   }
 
   #inventory-dialog {
